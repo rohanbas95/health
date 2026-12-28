@@ -202,11 +202,12 @@ async function startMeasure() {
   }
   keepScreenOn(true);
   const length = Number($("measureLen").value) || 120;
-  measure = { start: Date.now(), length, rr: [], hrs: [], noContact: 0, hidden: false };
+  measure = { start: Date.now(), length, rr: [], hrs: [], packets: [], noContact: 0, hidden: false };
   measure.listener = (m) => {
     if (m.disconnected) { finishMeasure("The strap disconnected. Check it's snug and the pads are wet, then try again."); return; }
     $("measureHr").textContent = m.hr;
     if (!measure || (Date.now() - measure.start) / 1000 < SETTLE_SECONDS) return;
+    measure.packets.push({ t: Date.now() - measure.start, hr: m.hr, rr: m.rr, contact: m.contact });
     if (m.contact === false) { measure.noContact++; return; }
     measure.hrs.push(m.hr);
     measure.rr.push(...m.rr);
@@ -237,6 +238,7 @@ function finishMeasure(errorMsg) {
   if (!m) return;
   if (errorMsg) { $("measurePhase").textContent = errorMsg; return; }
   $("measureBar").style.width = "100%";
+  lastReading = m;
 
   const { ok, kept } = cleanRR(m.rr);
   let rhr = null, hrv = null;
@@ -248,20 +250,123 @@ function finishMeasure(errorMsg) {
   }
   if (!rhr) { $("measurePhase").textContent = "No heart rate came through. Wet the pads, check the strap is snug, and try again."; return; }
 
+  const q = rrQuality(m, ok, kept, hrv);
+  const trusted = hrv && !q.flags.length;
   $("dRhr").value = rhr;
-  if (hrv) $("dHrv").value = Math.round(hrv);
-  const quality = m.rr.length ? Math.round((kept.length / m.rr.length) * 100) : 0;
+  $("dHrv").value = trusted ? Math.round(hrv) : "";
   $("measureHr").textContent = rhr;
-  $("measurePhase").innerHTML = `<strong>Done.</strong> Resting HR <strong>${rhr} bpm</strong>` +
-    (hrv ? `, HRV <strong>${Math.round(hrv)} ms</strong>` : "") + ". Filled in below. Add your sleep and how you feel, then press <strong>Save &amp; get readiness</strong>.";
+
+  let msg = `<strong>Done.</strong> Resting HR <strong>${rhr} bpm</strong>`;
+  if (trusted) {
+    msg += `, HRV (RMSSD) <strong>${Math.round(hrv)} ms</strong> <span class="muted">(≈ ${appScore(hrv)} on the 0–100 scale apps like Elite HRV show)</span>. Both filled in below.`;
+  } else {
+    msg += " filled in below.";
+  }
+  msg += " Add your sleep and how you feel, then press <strong>Save &amp; get readiness</strong>.";
+  $("measurePhase").innerHTML = msg;
+
   const notes = [];
-  if (m.rr.length) notes.push(`${kept.length} clean beats (${quality}% usable).`);
+  const quality = m.rr.length ? Math.round((kept.length / m.rr.length) * 100) : 0;
   if (!m.rr.length) notes.push("Your strap didn't send beat-to-beat timing, so HRV couldn't be measured. Resting HR is the average over the reading.");
   else if (!hrv) notes.push("Not enough clean beats for HRV. Try again lying completely still.");
-  if (quality && quality < 85) notes.push("Quite a few irregular beats were removed (movement or poor contact). The HRV value may be less reliable.");
+  else if (trusted) {
+    notes.push(`${kept.length} clean beats (${quality}% usable).`);
+    if (quality < 85) notes.push("Quite a few irregular beats were removed (movement or poor contact). The HRV value may be less reliable.");
+  }
   if (m.hidden) notes.push("The screen was switched off or the app was left during the reading, so there may be gaps.");
   $("measureStats").textContent = notes.join(" ");
+
+  // Untrusted HRV: explain why and let the user decide
+  const warn = $("hrvWarn");
+  if (hrv && !trusted) {
+    warn.hidden = false;
+    warn.innerHTML = `<strong>HRV not filled in.</strong> Your strap's beat-to-beat timing looks smoothed, so the HRV it gives (${Math.round(hrv)} ms) is probably far too low and would wrongly pull your readiness down:
+      <ul>${q.flags.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+      Resting HR is still accurate. Your readiness score will use resting HR, sleep and how you feel instead.
+      For real HRV, use HRV4Training's camera reading or a strap with precise beat timing (e.g. Polar H10).
+      <div class="actions"><button type="button" class="secondary small" id="useHrvAnyway">Use ${Math.round(hrv)} ms anyway</button></div>`;
+    $("useHrvAnyway").onclick = () => {
+      $("dHrv").value = Math.round(hrv);
+      warn.innerHTML = `HRV ${Math.round(hrv)} ms filled in at your request. It may be unreliable.`;
+    };
+  } else {
+    warn.hidden = true;
+  }
+  renderDiagnostics(m, kept, hrv, q);
 }
+
+/* ---------- Beat-timing quality checks and diagnostics ---------- */
+let lastReading = null;
+
+/** 0–100 "HRV score" on a log scale, like the headline number in Elite HRV: ln(RMSSD) × 100/6.5.
+    (Checked against Elite HRV: RMSSD 5.02 ms → ln 1.61 → score 25.) */
+const appScore = (rmssdMs) => Math.round(Math.log(rmssdMs) * (100 / 6.5));
+
+/**
+ * Looks for signs that the strap smooths or rounds beat timing instead of sending each exact beat.
+ * Such straps give accurate heart rate but a falsely low HRV.
+ */
+function rrQuality(m, ok, kept, hrv) {
+  const q = { flags: [] };
+  if (!m.rr.length) return q;
+  const inRange = m.rr.map((x) => x >= 300 && x <= 2000);
+  q.rawRmssd = rmssd(m.rr, inRange);
+  q.meanRR = kept.length ? kept.reduce((a, b) => a + b, 0) / kept.length : NaN;
+  q.sdnn = kept.length > 1 ? Math.sqrt(kept.reduce((a, x) => a + (x - q.meanRR) ** 2, 0) / (kept.length - 1)) : NaN;
+  q.repeats = 0;
+  for (let i = 1; i < m.rr.length; i++) if (m.rr[i] === m.rr[i - 1]) q.repeats++;
+  const steps = [...new Set(m.rr.map((x) => Math.round(x * 100) / 100))].sort((a, b) => a - b);
+  q.minStep = Infinity;
+  for (let i = 1; i < steps.length; i++) q.minStep = Math.min(q.minStep, steps[i] - steps[i - 1]);
+  q.distinct = steps.length;
+  q.withRR = m.packets.filter((p) => p.rr.length).length;
+
+  if (m.rr.length < 30 || !hrv) return q;
+  // 1. Coarse values: real beat timing comes in ~1 ms steps (1/1024 s); big steps mean rounding
+  if (q.minStep > 5) q.flags.push(`Beat timings come in coarse steps of ${q.minStep.toFixed(1)} ms instead of about 1 ms, so the strap is rounding them.`);
+  // 2. Repeats: the same exact value over and over means the strap resends old values
+  if (q.repeats > m.rr.length * 0.1) q.flags.push(`${q.repeats} of ${m.rr.length} beats repeat the previous value exactly, so the strap is resending timings.`);
+  // 3. Too smooth: beat-to-beat change (RMSSD) tiny while overall variation (SDNN) is normal
+  if (hrv < 12 && q.sdnn / hrv > 3) q.flags.push(`Beat-to-beat change (RMSSD ${hrv.toFixed(1)} ms) is tiny compared with the overall variation (SDNN ${q.sdnn.toFixed(1)} ms). Real hearts rarely look like this; it's typical of a strap that averages beats together.`);
+  return q;
+}
+
+function renderDiagnostics(m, kept, hrv, q) {
+  const box = $("measureDiag");
+  if (!m.rr.length) { box.hidden = true; return; }
+  const f = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : "—");
+  const rows = [
+    ["Beat timing check", q.flags.length ? `⚠ looks smoothed (${q.flags.length} warning${q.flags.length > 1 ? "s" : ""})` : hrv ? "✓ looks precise" : "—"],
+    ["Packets from strap", `${m.packets.length} (${q.withRR} with beat timing)`],
+    ["Beats received", m.rr.length],
+    ["Beats removed as irregular", `${m.rr.length - kept.length} (${f(((m.rr.length - kept.length) / m.rr.length) * 100, 0)}%)`],
+    ["Identical back-to-back values", q.repeats],
+    ["Smallest step between values", `${f(q.minStep, 2)} ms (${q.distinct} different values)`],
+    ["Average beat interval", `${f(q.meanRR, 0)} ms (= ${f(60000 / q.meanRR, 0)} bpm)`],
+    ["RMSSD after filtering", `${f(hrv)} ms`],
+    ["RMSSD without filtering", `${f(q.rawRmssd)} ms`],
+    ["SDNN", `${f(q.sdnn)} ms`],
+    ["ln(RMSSD)", f(hrv ? Math.log(hrv) : NaN, 2)],
+    ["App-style HRV score (0–100)", hrv ? appScore(hrv) : "—"],
+  ];
+  $("measureDiagTable").innerHTML = rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${esc(String(v))}</td></tr>`).join("");
+  box.hidden = false;
+}
+
+$("measureCsv").addEventListener("click", () => {
+  if (!lastReading) return;
+  const lines = ["time_ms,heart_rate_bpm,rr_ms,skin_contact"];
+  lastReading.packets.forEach((p) => {
+    const c = p.contact === null ? "" : p.contact ? "yes" : "no";
+    if (!p.rr.length) lines.push(`${p.t},${p.hr},,${c}`);
+    p.rr.forEach((r) => lines.push(`${p.t},${p.hr},${r.toFixed(2)},${c}`));
+  });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = `hrv-reading-${dayKey()}-${new Date().toTimeString().slice(0, 5).replace(":", "")}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
 
 $("measureBtn").addEventListener("click", startMeasure);
 $("measureCancel").addEventListener("click", () => {

@@ -322,3 +322,14 @@ button.link.danger:hover { color: var(--bad); }
 .pill-zone, .pill-peak { color: var(--muted); font-size: 0.8rem; }
 @keyframes beat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.25); } 30% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .hr-heart { animation: none; } }
+
+.diag { text-align: left; margin-top: 10px; }
+.diag table { margin: 8px 0; }
+.diag td { padding: 5px 6px; font-size: 0.82rem; }
+
+.hrv-warn {
+  text-align: left; margin: 10px 0; padding: 12px 14px; border-radius: 8px; font-size: 0.86rem;
+  border: 1px solid rgba(242,184,75,.5); background: rgba(242,184,75,.08);
+}
+.hrv-warn ul { margin: 6px 0; padding-left: 18px; }
+.hrv-warn .actions { margin-top: 8px; }

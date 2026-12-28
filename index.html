@@ -83,8 +83,8 @@
           <label>Max heart rate (bpm) <em>optional</em><input type="number" id="hrmax" min="120" max="230" step="1" />
             <small>Highest HR you have seen in an all-out effort (check Strava's activity HR graphs). Leave empty to estimate it from age.</small>
             <small id="peakHint" class="peak-hint" hidden></small></label>
-          <label>HRV — RMSSD (ms) <em>optional</em><input type="number" id="hrv" min="5" max="250" step="1" />
-            <small>Morning RMSSD from an HRV app (e.g. Elite HRV, HRV4Training) using your strap.</small></label>
+          <label>HRV — RMSSD (ms) <em>optional</em><input type="number" id="hrv" min="1" max="250" step="1" />
+            <small>Morning RMSSD in ms. Easiest: the average from your daily strap readings. Elite HRV's headline number is a 0–100 score, not RMSSD.</small></label>
         </div>
       </section>
 
@@ -292,13 +292,21 @@
             <div class="measure-phase" id="measurePhase">Connecting…</div>
             <div class="meter"><div class="meter-fill" id="measureBar" style="width:0%;background:var(--accent)"></div></div>
             <p class="hint" id="measureStats"></p>
+            <div id="hrvWarn" class="hrv-warn" hidden></div>
+            <details id="measureDiag" class="diag" hidden>
+              <summary>Details (for comparing with other apps)</summary>
+              <table><tbody id="measureDiagTable"></tbody></table>
+              <p class="hint">RMSSD is in milliseconds. Elite HRV and similar apps usually show a 0–100 <em>score</em> made from the logarithm of RMSSD, so their number is bigger and isn't in ms. Compare their number with the "app-style score" row above.</p>
+              <button type="button" id="measureCsv" class="secondary small">Download raw beats (CSV)</button>
+            </details>
             <div class="actions"><button type="button" id="measureCancel" class="ghost">Cancel</button></div>
           </div>
         </div>
         <div class="grid">
           <label>Date<input type="date" id="dDate" required /></label>
           <label>Resting heart rate (bpm)<input type="number" id="dRhr" min="30" max="130" step="1" required /></label>
-          <label>HRV — RMSSD (ms) <em>optional</em><input type="number" id="dHrv" min="5" max="300" step="1" /></label>
+          <label>HRV — RMSSD (ms) <em>optional</em><input type="number" id="dHrv" min="1" max="300" step="1" />
+            <small>RMSSD in milliseconds. Don't enter Elite HRV's headline number here: that's a 0–100 score on a different scale.</small></label>
           <label>Sleep last night (hours)<input type="number" id="dSleep" min="0" max="14" step="0.25" required /></label>
           <label>Sleep quality
             <select id="dSleepQ">
