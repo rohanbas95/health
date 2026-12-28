@@ -21,8 +21,29 @@
     </div>
   </header>
 
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="checkin">Weekly check-in</button>
+    <button type="button" role="tab" data-tab="readiness">Daily readiness</button>
+    <button type="button" role="tab" data-tab="trends">Trends</button>
+    <button type="button" role="tab" data-tab="history">History</button>
+  </nav>
+
   <main>
+  <div class="tab-panel" id="tab-checkin" role="tabpanel">
     <form id="form" autocomplete="off">
+      <section class="card weekcard">
+        <div class="weekrow">
+          <label>Saving this check-in for
+            <select id="checkinWeek" class="nosave"></select>
+          </label>
+          <p class="hint">Update anything that changed since last week and press <strong>Calculate</strong>. Your results are saved to History and Trends for the week you pick here.</p>
+        </div>
+        <div id="dailyFill" class="dailyfill" hidden>
+          <span id="dailyFillText"></span>
+          <button type="button" id="dailyFillBtn" class="secondary small">Use these values</button>
+        </div>
+      </section>
+
       <!-- PROFILE -->
       <section class="card">
         <h2>1. Profile <span class="req">required</span></h2>
@@ -152,7 +173,21 @@
 
       <div class="actions">
         <button type="submit" class="primary">Calculate</button>
-        <button type="button" id="targetBtn" class="secondary">Show targets: 2 years younger</button>
+        <span class="target-pick">
+          <button type="button" id="targetBtn" class="secondary">Show targets</button>
+          <select id="targetYears" class="nosave" aria-label="How many years younger">
+            <option value="1">1 year younger</option>
+            <option value="2" selected>2 years younger</option>
+            <option value="3">3 years younger</option>
+            <option value="4">4 years younger</option>
+            <option value="5">5 years younger</option>
+            <option value="6">6 years younger</option>
+            <option value="7">7 years younger</option>
+            <option value="8">8 years younger</option>
+            <option value="9">9 years younger</option>
+            <option value="10">10 years younger (max)</option>
+          </select>
+        </span>
         <button type="button" id="restoreBtn" class="secondary" hidden>Restore my values</button>
         <button type="button" id="resetBtn" class="ghost">Clear saved data</button>
       </div>
@@ -161,7 +196,7 @@
 
     <div id="results" hidden>
       <section class="card target" id="targetCard" hidden>
-        <h2>Targets to be 2 years younger</h2>
+        <h2 id="targetTitle">Targets</h2>
         <p id="targetSummary" class="hint"></p>
         <table id="targetTable"><thead><tr><th>Metric</th><th>Now</th><th>Target</th></tr></thead><tbody></tbody></table>
         <p id="targetNotes" class="hint"></p>
@@ -216,13 +251,135 @@
       </section>
     </div>
 
-    <section class="card" id="historyCard" hidden>
-      <h2>Your progress</h2>
-      <p class="hint">Saved each time you press Calculate (one entry per day). Values from "Load these targets" aren't saved, since they're hypothetical.</p>
-      <div class="table-scroll">
-        <table id="historyTable"><thead><tr><th>Date</th><th>VO₂max</th><th>Fitness Age</th><th>Body Age</th><th>Resting HR</th><th>Weight</th><th></th></tr></thead><tbody></tbody></table>
+  </div><!-- /tab-checkin -->
+
+  <!-- DAILY READINESS -->
+  <div class="tab-panel" id="tab-readiness" role="tabpanel" hidden>
+    <form id="dailyForm" autocomplete="off">
+      <section class="card">
+        <h2>Morning check-in</h2>
+        <p class="hint">Do this right after waking, before coffee. Wear your chest strap lying still for 2–3 minutes, then note your resting HR (and HRV if you use an HRV app). Your score compares today with <strong>your own</strong> recent normal, so it gets more accurate after a few days.</p>
+        <div class="grid">
+          <label>Date<input type="date" id="dDate" required /></label>
+          <label>Resting heart rate (bpm)<input type="number" id="dRhr" min="30" max="130" step="1" required /></label>
+          <label>HRV — RMSSD (ms) <em>optional</em><input type="number" id="dHrv" min="5" max="300" step="1" /></label>
+          <label>Sleep last night (hours)<input type="number" id="dSleep" min="0" max="14" step="0.25" required /></label>
+          <label>Sleep quality
+            <select id="dSleepQ">
+              <option value="5">Excellent — woke up refreshed</option>
+              <option value="4">Good</option>
+              <option value="3" selected>OK</option>
+              <option value="2">Poor — restless</option>
+              <option value="1">Very poor — barely slept</option>
+            </select>
+          </label>
+          <label>Yesterday's training
+            <select id="dLoad">
+              <option value="0">Rest day</option>
+              <option value="1">Light (walk, easy spin, yoga)</option>
+              <option value="2" selected>Moderate (easy run, normal gym)</option>
+              <option value="3">Hard (intervals, long run, heavy lifting)</option>
+              <option value="4">Very hard (race, very long session)</option>
+            </select>
+          </label>
+          <label>Muscle soreness
+            <select id="dSore">
+              <option value="0">None</option>
+              <option value="1" selected>Mild</option>
+              <option value="2">Moderate</option>
+              <option value="3">Severe</option>
+            </select>
+          </label>
+          <label>Stress
+            <select id="dStress">
+              <option value="0">Low</option>
+              <option value="1" selected>Normal</option>
+              <option value="2">High</option>
+              <option value="3">Very high</option>
+            </select>
+          </label>
+          <label>Energy / mood
+            <select id="dEnergy">
+              <option value="0">Great</option>
+              <option value="1" selected>Good</option>
+              <option value="2">OK</option>
+              <option value="3">Low</option>
+            </select>
+          </label>
+          <label>Alcohol yesterday
+            <select id="dAlcohol">
+              <option value="0" selected>None</option>
+              <option value="1">1–2 drinks</option>
+              <option value="2">3 or more</option>
+            </select>
+          </label>
+          <label>Feeling ill?
+            <select id="dIll">
+              <option value="0" selected>No</option>
+              <option value="1">Yes — sick or coming down with something</option>
+            </select>
+          </label>
+        </div>
+        <div class="actions">
+          <button type="submit" class="primary">Save &amp; get readiness</button>
+        </div>
+        <p id="dError" class="error" role="alert"></p>
+      </section>
+    </form>
+
+    <section class="card highlight" id="readinessCard" hidden>
+      <div class="ready-top">
+        <div class="ready-ring" id="readyRing">
+          <span class="ready-score" id="readyScore">—</span>
+          <span class="ready-label">readiness</span>
+        </div>
+        <div class="ready-text">
+          <div class="ready-status" id="readyStatus"></div>
+          <p id="readyAdvice"></p>
+          <p class="hint" id="readyBaseline"></p>
+        </div>
       </div>
+      <h3>What drove today's score</h3>
+      <div id="readyBreakdown" class="bars"></div>
     </section>
+  </div>
+
+  <!-- TRENDS -->
+  <div class="tab-panel" id="tab-trends" role="tabpanel" hidden>
+    <div class="filterrow">
+      <span class="filterlabel">Show</span>
+      <div class="seg" id="rangeSeg" role="group" aria-label="Time range">
+        <button type="button" data-range="12" class="on">12 weeks</button>
+        <button type="button" data-range="26">6 months</button>
+        <button type="button" data-range="52">1 year</button>
+        <button type="button" data-range="0">All</button>
+      </div>
+    </div>
+    <p id="trendsEmpty" class="card hint" hidden>No data yet. Do a weekly check-in (press Calculate) or a daily readiness check-in and your charts will appear here.</p>
+    <h2 class="section-title" id="weeklyTitle">Weekly</h2>
+    <div class="chart-grid" id="weeklyCharts"></div>
+    <h2 class="section-title" id="dailyTitle">Daily</h2>
+    <div class="chart-grid" id="dailyCharts"></div>
+  </div>
+
+  <!-- HISTORY -->
+  <div class="tab-panel" id="tab-history" role="tabpanel" hidden>
+    <section class="card">
+      <h2>Weekly check-ins</h2>
+      <p class="hint">One row per week. The latest Calculate in a week replaces that week's row. "Load" puts that week's values back into the check-in form.</p>
+      <div class="table-scroll">
+        <table id="historyTable"><thead><tr><th>Week</th><th>VO₂max</th><th>Fitness Age</th><th>Body Age</th><th>Resting HR</th><th>HRV</th><th>Weight</th><th>Cardio (easy/hard)</th><th>Sleep</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+      <p class="hint" id="historyEmpty">No weekly check-ins yet.</p>
+    </section>
+    <section class="card">
+      <h2>Daily readiness</h2>
+      <div class="table-scroll">
+        <table id="dailyTable"><thead><tr><th>Date</th><th>Readiness</th><th>Resting HR</th><th>HRV</th><th>Sleep</th><th>Training (day before)</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+      <p class="hint" id="dailyEmpty">No daily check-ins yet.</p>
+    </section>
+  </div>
 
     <section class="card disclaimer">
       <p><strong>Note:</strong> All results are estimates from published formulas (Uth–Sørensen, Jackson non-exercise model, ACSM running equation with heart-rate reserve, Daniels VDOT, Cooper, Rockport). The Fitness Age and Body Age are this site's own versions inspired by Garmin and Whoop — not their proprietary algorithms. Not medical advice. Your data is saved in your browser. If you sign in with Google, it's also saved to a hidden app folder in your own Google Drive, which only this app can see. It's never sent anywhere else.</p>
@@ -230,6 +387,9 @@
   </main>
 
   <script src="app.js"></script>
+  <script src="charts.js"></script>
+  <script src="readiness.js"></script>
+  <script src="tracker.js"></script>
   <script src="sync.js"></script>
 </body>
 </html>

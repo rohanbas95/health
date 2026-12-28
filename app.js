@@ -502,16 +502,52 @@ function render(d, v, fa, ba, scroll = true) {
    Persistence (localStorage only — nothing leaves the browser)
    ============================================================ */
 const STORE_KEY = "fitness-age-lab-v1";
-const fields = () => [...document.querySelectorAll("#form input, #form select")];
+const fields = () => [...document.querySelectorAll("#form input:not(.nosave), #form select:not(.nosave)")];
 
-const META_KEY = "fitness-age-lab-meta-v1"; // { inputsUpdatedAt, history: { "YYYY-MM-DD": {...} } }
+/* Meta: { inputsUpdatedAt, history: { "2026-W52": weekly entry }, daily: { "2026-12-28": readiness entry } }
+   Every entry has updatedAt; deleted entries stay as { deleted: true, updatedAt } so deletes sync. */
+const META_KEY = "fitness-age-lab-meta-v1";
+
+/** ISO-8601 week key, e.g. "2026-W52" (weeks start on Monday). */
+function weekKey(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const y = d.getUTCFullYear();
+  const wk = Math.ceil(((d - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
+  return `${y}-W${String(wk).padStart(2, "0")}`;
+}
+/** Monday of an ISO week, as a local Date at midnight. */
+function weekMonday(key) {
+  const [y, w] = key.split("-W").map(Number);
+  const jan4 = new Date(y, 0, 4);
+  const day = jan4.getDay() || 7;
+  return new Date(y, 0, 4 - day + 1 + (w - 1) * 7);
+}
+const fmtWeek = (key) => "Week of " + weekMonday(key).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** Older versions saved one history entry per day; fold those into weeks (latest wins). */
+function migrateHistory(h) {
+  const out = {};
+  for (const [k, e] of Object.entries(h || {})) {
+    let key = k;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k)) {
+      if (e.deleted) continue;
+      key = weekKey(new Date(k + "T00:00:00"));
+    }
+    if (!out[key] || (e.updatedAt || 0) > (out[key].updatedAt || 0)) out[key] = e;
+  }
+  return out;
+}
 
 function loadMeta() {
   try {
     const m = JSON.parse(localStorage.getItem(META_KEY) || "null");
-    if (m && typeof m === "object") return { inputsUpdatedAt: m.inputsUpdatedAt || 0, history: m.history || {} };
+    if (m && typeof m === "object") {
+      return { inputsUpdatedAt: m.inputsUpdatedAt || 0, history: migrateHistory(m.history), daily: m.daily || {} };
+    }
   } catch (_) { /* ignore */ }
-  return { inputsUpdatedAt: 0, history: {} };
+  return { inputsUpdatedAt: 0, history: {}, daily: {} };
 }
 function saveMeta(m) {
   try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (_) { /* ignore */ }
@@ -519,6 +555,10 @@ function saveMeta(m) {
 /** Tells Google sync (sync.js) that something changed. */
 function notifyChange() {
   if (typeof scheduleSync === "function") scheduleSync();
+}
+/** Re-draws History / Trends (tracker.js) after data changes. */
+function refreshViews() {
+  if (typeof refreshTracker === "function") refreshTracker();
 }
 
 function save() {
@@ -542,56 +582,28 @@ function restore() {
 }
 
 /* ============================================================
-   Progress history (one entry per day, latest calculation wins)
+   Weekly history (one entry per ISO week; latest Calculate in that week wins)
    ============================================================ */
-const todayKey = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local time
-
 function recordHistory(r) {
   if (localStorage.getItem(BACKUP_KEY)) return; // targets are loaded: these numbers are hypothetical
+  const d = r.d;
+  const inputs = {};
+  fields().forEach((el) => (inputs[el.id] = el.value));
   const entry = {
-    vo2: round1(r.v.vo2), fitnessAge: Math.round(r.fa.total), bodyAge: round1(r.ba.total),
-    age: round1(r.d.age), rhr: r.d.rhr, weight: r.d.weight,
+    vo2: round1(r.v.vo2), fitnessAge: Math.round(r.fa.total), bodyAge: round1(r.ba.total), age: round1(d.age),
+    rhr: d.rhr, hrv: d.hrv, weight: d.weight, waist: d.waist ? round1(d.waist) : null, bodyfat: d.bodyfat,
+    zLow: d.zLow, zHigh: d.zHigh, strength: d.strength, steps: d.steps, sleep: d.sleep,
+    inputs,
   };
+  const key = $("checkinWeek").value || weekKey();
   const m = loadMeta();
-  const key = todayKey();
   const old = m.history[key];
-  if (old && Object.keys(entry).every((k) => old[k] === entry[k])) return;
+  if (old && !old.deleted && JSON.stringify({ ...old, updatedAt: 0 }) === JSON.stringify({ ...entry, updatedAt: 0 })) return;
   m.history[key] = { ...entry, updatedAt: Date.now() };
   saveMeta(m);
-  renderHistory();
+  refreshViews();
   notifyChange();
 }
-
-function renderHistory() {
-  const h = loadMeta().history;
-  const keys = Object.keys(h).filter((k) => !h[k].deleted).sort().reverse();
-  $("historyCard").hidden = keys.length === 0;
-  const fmtDate = (k) => new Date(k + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-  $("historyTable").querySelector("tbody").innerHTML = keys.slice(0, 60).map((k, i) => {
-    const e = h[k], prev = h[keys[i + 1]];
-    const arrow = (now, before, lowerIsBetter) => {
-      if (!prev || before === undefined || now === before) return "";
-      const better = lowerIsBetter ? now < before : now > before;
-      return ` <span class="${better ? "younger" : "older"}">${now > before ? "▲" : "▼"}</span>`;
-    };
-    return `<tr><td>${fmtDate(k)}</td>
-      <td class="num">${e.vo2}${arrow(e.vo2, prev && prev.vo2, false)}</td>
-      <td class="num">${e.fitnessAge}${arrow(e.fitnessAge, prev && prev.fitnessAge, true)}</td>
-      <td class="num">${e.bodyAge}${arrow(e.bodyAge, prev && prev.bodyAge, true)}</td>
-      <td class="num">${e.rhr ?? "—"}</td><td class="num">${e.weight ?? "—"}</td>
-      <td><button type="button" class="link" data-del="${k}" title="Delete this entry">✕</button></td></tr>`;
-  }).join("");
-}
-
-$("historyTable").addEventListener("click", (e) => {
-  const k = e.target.dataset && e.target.dataset.del;
-  if (!k || !confirm("Delete this history entry?")) return;
-  const m = loadMeta();
-  m.history[k] = { deleted: true, updatedAt: Date.now() }; // kept as a marker so other devices delete it too
-  saveMeta(m);
-  renderHistory();
-  notifyChange();
-});
 
 /* ============================================================
    Wire-up
@@ -620,7 +632,7 @@ function calculate(scroll = true) {
    Targets: what your inputs would need to be for
    Fitness Age and Body Age to be 2 years below your real age
    ============================================================ */
-const YEARS_YOUNGER = 2;
+const MAX_YEARS_YOUNGER = 10; // upper limit offered in the "years younger" picker
 const SLEEPVAR_LABELS = { 20: "Very consistent (±30 min)", 45: "Mostly consistent (±30–60 min)", 75: "Variable (±1–1.5 h)", 120: "Very irregular (> ±1.5 h)" };
 
 function fmtDuration(sec) {
@@ -703,9 +715,9 @@ function applyTargets(orig, t, doRound) {
   return deriveInputs(d);
 }
 
-function findTargets(orig) {
-  const goalFit = Math.max(20, orig.age - YEARS_YOUNGER);
-  const goalBody = orig.age - YEARS_YOUNGER;
+function findTargets(orig, years) {
+  const goalFit = Math.max(20, orig.age - years);
+  const goalBody = orig.age - years;
   const gap = (d) => { const r = computeAll(d); return Math.max(r.fa.total - goalFit, r.ba.total - goalBody); };
 
   let status, t;
@@ -721,7 +733,11 @@ function findTargets(orig) {
     t = hi;
   }
   const target = applyTargets(orig, t, true);
-  return { status, goalFit, goalBody, target, now: computeAll(orig), after: computeAll(target) };
+  // The most years younger reachable if everything entered were at "excellent" levels
+  const best = computeAll(applyTargets(orig, 1, false));
+  const fitRoom = best.fa.total <= 20 ? Infinity : orig.age - best.fa.total;
+  const maxYears = clamp(Math.floor(Math.min(fitRoom, orig.age - best.ba.total) + 1e-9), 0, MAX_YEARS_YOUNGER);
+  return { status, years, goalFit, goalBody, target, maxYears, now: computeAll(orig), after: computeAll(target) };
 }
 
 function renderTargets(orig, res) {
@@ -742,6 +758,7 @@ function renderTargets(orig, res) {
   rows.push(`<tr><td><strong>Body Age (result)</strong></td><td>${round1(now.ba.total)}</td><td class="better">${round1(after.ba.total)}</td></tr>`);
   $("targetTable").querySelector("tbody").innerHTML = rows.join("");
 
+  $("targetTitle").textContent = `Targets to be ${res.years} year${res.years === 1 ? "" : "s"} younger`;
   const goalTxt = `Goal: Fitness Age ≤ <strong>${Math.round(res.goalFit)}</strong> and Body Age ≤ <strong>${round1(res.goalBody)}</strong> (your age is ${round1(orig.age)}).`;
   $("targetSummary").innerHTML = goalTxt + " " + ({
     already: "You're already there on both, so these are your current values. Keep it up!",
@@ -754,6 +771,9 @@ function renderTargets(orig, res) {
   const missing = now.ba.factors.filter((x) => x.missing).map((x) => x.name);
   if (missing.length) notes.push(`Not included because they're empty: ${missing.join(", ")}.`);
   notes.push("Performance targets are worked out with your new resting HR and weight.");
+  notes.push(res.maxYears > 0
+    ? `With everything you entered at excellent levels, the most you could reach is about ${res.maxYears} year${res.maxYears === 1 ? "" : "s"} younger (the picker goes up to ${MAX_YEARS_YOUNGER}).`
+    : "With the factors you entered, even excellent values don't get you below your calendar age yet; fill in more factors.");
   $("targetNotes").textContent = notes.join(" ");
 
   $("loadTargetsBtn").hidden = res.status === "already";
@@ -767,8 +787,14 @@ $("targetBtn").addEventListener("click", () => {
   save();
   const r = calculate(false);
   if (!r) return;
-  lastTargets = findTargets(r.d);
+  lastTargets = findTargets(r.d, Number($("targetYears").value) || 2);
   renderTargets(r.d, lastTargets);
+  // Mark the options that are out of reach with the current values
+  [...$("targetYears").options].forEach((o) => {
+    const n = Number(o.value);
+    o.textContent = `${n} year${n === 1 ? "" : "s"} younger` + (n === MAX_YEARS_YOUNGER ? " (max)" : "") +
+      (n > lastTargets.maxYears ? " (out of reach)" : "");
+  });
 });
 
 /* Load targets into the form (original values backed up so they can be restored) */
@@ -857,7 +883,6 @@ $("resetBtn").addEventListener("click", () => {
 });
 
 const restored = restore();
-renderHistory();
 syncActivityLevel();
 showAge();
 $("restoreBtn").hidden = !localStorage.getItem(BACKUP_KEY);

@@ -201,31 +201,42 @@ async function driveWrite(text, remote) {
 }
 
 /* ---------- Merge ----------
-   Document: { app, version, inputs, inputsUpdatedAt, history: { date: { ..., updatedAt } } }
+   Document: { app, version, inputs, inputsUpdatedAt,
+               history: { "2026-W52": {..., updatedAt} },   weekly check-ins
+               daily:   { "2026-12-28": {..., updatedAt} } }  daily readiness
    Form inputs: the most recently edited copy wins.
-   History: merged day by day; for the same day the most recent entry wins. */
+   History and daily: merged entry by entry; for the same week/day the most recent entry wins. */
 function localDoc() {
   const m = loadMeta();
   let inputs = {};
   try { inputs = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; } catch (_) { /* ignore */ }
-  return { app: "fitness-age-lab", version: 1, inputs, inputsUpdatedAt: m.inputsUpdatedAt || 0, history: m.history || {} };
+  return { app: "fitness-age-lab", version: 2, inputs, inputsUpdatedAt: m.inputsUpdatedAt || 0, history: m.history, daily: m.daily };
+}
+
+function mergeMaps(a, b) {
+  const out = { ...(a || {}) };
+  for (const [k, e] of Object.entries(b || {})) {
+    if (!out[k] || (e.updatedAt || 0) > (out[k].updatedAt || 0)) out[k] = e;
+  }
+  return out;
 }
 
 function mergeDocs(a, b) {
   if (!b) return a;
   if (!a) return b;
   const newer = (b.inputsUpdatedAt || 0) > (a.inputsUpdatedAt || 0) ? b : a;
-  const history = { ...(a.history || {}) };
-  for (const [k, e] of Object.entries(b.history || {})) {
-    if (!history[k] || (e.updatedAt || 0) > (history[k].updatedAt || 0)) history[k] = e;
-  }
-  return { app: "fitness-age-lab", version: 1, inputs: newer.inputs || {}, inputsUpdatedAt: newer.inputsUpdatedAt || 0, history };
+  return {
+    app: "fitness-age-lab", version: 2,
+    inputs: newer.inputs || {}, inputsUpdatedAt: newer.inputsUpdatedAt || 0,
+    history: mergeMaps(migrateHistory(a.history), migrateHistory(b.history)), // v1 files kept daily keys
+    daily: mergeMaps(a.daily, b.daily),
+  };
 }
 
 /** Saves the merged document locally and refreshes the page if the form values changed. */
 function applyDoc(doc, before) {
-  saveMeta({ inputsUpdatedAt: doc.inputsUpdatedAt, history: doc.history });
-  renderHistory();
+  saveMeta({ inputsUpdatedAt: doc.inputsUpdatedAt, history: doc.history, daily: doc.daily || {} });
+  refreshViews();
   if (doc.inputsUpdatedAt === before.inputsUpdatedAt) return;
   localStorage.setItem(STORE_KEY, JSON.stringify(doc.inputs));
   $("form").reset();

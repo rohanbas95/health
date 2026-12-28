@@ -8,6 +8,17 @@ A static web page (HTML + CSS + JavaScript, no build step, no server) that estim
 
 Your data stays in your browser's `localStorage` and is never uploaded anywhere.
 
+## Tabs
+
+| Tab | What it's for |
+|---|---|
+| **Weekly check-in** | Once a week, update what changed and press **Calculate**. Results are saved for the week you pick (you can backfill up to 11 weeks back). If you did daily check-ins that week, it offers to fill in your average resting HR, HRV and sleep. |
+| **Daily readiness** | Each morning: resting HR, HRV (optional), sleep and how you feel. Gives a Whoop-style readiness score from 1 to 99 (green 67+, yellow 34–66, red 0–33) with a training suggestion. |
+| **Trends** | Charts of your weekly metrics (Fitness and Body Age against your real age, VO₂max, resting HR, HRV, weight, training minutes, sleep, steps) and daily metrics (readiness, HRV, resting HR, sleep). Shows the last 12 weeks, 6 months, 1 year or everything. |
+| **History** | Tables of every weekly and daily entry. Load a past week back into the form, or delete entries; deletes sync to your other devices. |
+
+**Readiness score:** compares this morning with *your own* average over the last 30 days. HRV vs your normal counts 40% (on a log scale), resting HR vs your normal 20%, sleep vs sleep need 25%, and how you feel 15%. Sleep need is 8 h, plus up to 45 min after hard training. Without HRV, the weights become 35% resting HR, 40% sleep and 25% how you feel. Alcohol subtracts points, and feeling ill caps the score at 25. Until you have 3 days of history, your weekly values or typical values for your age are used as the baseline.
+
 ## Run locally
 
 Open `index.html` in a browser, or run:
@@ -18,7 +29,7 @@ python3 -m http.server 8000   # then visit http://localhost:8000
 
 ## Host on GitHub Pages
 
-1. Create a new GitHub repository and push these files (`index.html`, `style.css`, `app.js`, `sync.js`) to the `main` branch.
+1. Create a new GitHub repository and push all the files (`index.html`, `style.css`, `app.js`, `charts.js`, `readiness.js`, `tracker.js`, `sync.js`) to the `main` branch.
 2. In the repo, go to **Settings → Pages**.
 3. Under **Build and deployment**, set **Source: Deploy from a branch**, pick **Branch: main** and **folder: / (root)**, then click Save.
 4. After about a minute the site is live at `https://<your-username>.github.io/<repo-name>/`.
@@ -61,7 +72,7 @@ Max HR defaults to Tanaka's 208 − 0.7 × age if you don't enter one.
 
 **Body Age (Whoop-style):** your calendar age plus or minus years for each of these: VO₂max, resting HR, HRV, sleep duration, sleep consistency, easy cardio (zones 1–3), hard cardio (zones 4–5), strength training, daily steps, body composition and smoking. The year weightings are this project's own rough reading of longevity research. They are not Whoop's algorithm.
 
-**Targets (2 years younger):** the "Show targets" button works out what your inputs would need to be for both ages to be 2 years below your real age. Every metric that isn't already excellent moves the same share of the way toward an excellent value. The page searches for the smallest share that reaches the goal. Race, run and test targets are recalculated using your improved resting HR and weight. "Load these targets into the form" tries them out, and "Restore my values" brings your real numbers back.
+**Targets (1–10 years younger):** pick how many years younger you want and press "Show targets". The page works out what your inputs would need to be for both ages to reach that goal. The picker stops at 10 years, which is about the limit of what lifestyle changes can realistically buy in this model and in longevity research. The page also tells you the most you can reach with the values you've entered. Every metric that isn't already excellent moves the same share of the way toward an excellent value. The page searches for the smallest share that reaches the goal. Race, run and test targets are recalculated using your improved resting HR and weight. "Load these targets into the form" tries them out, and "Restore my values" brings your real numbers back.
 
 All weightings live in `app.js` (`VO2_NORMS`, `fitnessAge()`, `bodyAge()`), so you can tune them.
 
