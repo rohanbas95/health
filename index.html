@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitness Age Lab — VO₂max, Fitness Age & Body Age</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>Fitness Age Lab</h1>
+    <p class="sub">Estimate your VO₂max, a Garmin-style <strong>Fitness Age</strong> and a Whoop-style <strong>Body Age</strong>, using data from your chest strap, Strava or Decathlon Coach.</p>
+    <div id="syncBar" class="syncbar" data-state="off">
+      <span class="sync-dot"></span>
+      <span id="syncInfo">Sign in to save your data and history to your own Google Drive.</span>
+      <span class="sync-buttons">
+        <button type="button" id="signInBtn" class="secondary small">Sign in with Google</button>
+        <button type="button" id="syncNowBtn" class="secondary small" hidden>Sync now</button>
+        <button type="button" id="signOutBtn" class="ghost small" hidden>Sign out</button>
+      </span>
+    </div>
+  </header>
+
+  <main>
+    <form id="form" autocomplete="off">
+      <!-- PROFILE -->
+      <section class="card">
+        <h2>1. Profile <span class="req">required</span></h2>
+        <div class="grid">
+          <label>Date of birth<input type="date" id="dob" required />
+            <small id="ageInfo">Your age is calculated from this.</small></label>
+          <label>Sex
+            <select id="sex" required>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+            </select>
+          </label>
+          <label>Height (cm)<input type="number" id="height" min="100" max="230" step="0.1" required /></label>
+          <label>Weight (kg)<input type="number" id="weight" min="25" max="250" step="0.1" required /></label>
+          <label>Waist <em>optional</em>
+            <span class="with-unit">
+              <input type="number" id="waist" min="15" max="200" step="0.1" />
+              <select id="waistUnit" aria-label="Waist unit">
+                <option value="cm">cm</option>
+                <option value="in">inches</option>
+              </select>
+            </span>
+            <small>Measured at the belly button, relaxed.</small></label>
+          <label>Body fat % <em>optional</em><input type="number" id="bodyfat" min="3" max="60" step="0.1" />
+            <small>From a smart scale, if you have one.</small></label>
+        </div>
+      </section>
+
+      <!-- HEART -->
+      <section class="card">
+        <h2>2. Heart <span class="req">resting HR required</span></h2>
+        <div class="grid">
+          <label>Resting heart rate (bpm)<input type="number" id="rhr" min="30" max="120" step="1" required />
+            <small>Wear your strap for 3–5 min lying still right after waking; take the lowest steady value.</small></label>
+          <label>Max heart rate (bpm) <em>optional</em><input type="number" id="hrmax" min="120" max="230" step="1" />
+            <small>Highest HR you have seen in an all-out effort (check Strava's activity HR graphs). Leave empty to estimate it from age.</small></label>
+          <label>HRV — RMSSD (ms) <em>optional</em><input type="number" id="hrv" min="5" max="250" step="1" />
+            <small>Morning RMSSD from an HRV app (e.g. Elite HRV, HRV4Training) using your strap.</small></label>
+        </div>
+      </section>
+
+      <!-- TESTS -->
+      <section class="card">
+        <h2>3. Performance data <span class="opt">fill in any you have — more = better</span></h2>
+
+        <details open>
+          <summary>A. Steady run with heart rate <span class="tag">closest to Garmin's method</span></summary>
+          <p class="hint">Choose a recent run of 20–60 min at a steady effort on flat ground (not intervals). Copy the distance, moving time and <strong>average HR</strong> from Strava or Decathlon Coach.</p>
+          <div class="grid">
+            <label>Distance (km)<input type="number" id="runDist" min="0.5" max="100" step="0.01" /></label>
+            <label>Moving time (mm:ss or h:mm:ss)<input type="text" id="runTime" placeholder="32:30" /></label>
+            <label>Average HR (bpm)<input type="number" id="runHr" min="60" max="230" step="1" /></label>
+            <label>Elevation gain (m) <em>optional</em><input type="number" id="runElev" min="0" max="5000" step="1" /></label>
+          </div>
+        </details>
+
+        <details>
+          <summary>B. Race or time-trial result</summary>
+          <p class="hint">Your best recent all-out effort over 1.5 km – marathon (a parkrun 5K is perfect).</p>
+          <div class="grid">
+            <label>Distance (km)<input type="number" id="raceDist" min="1" max="50" step="0.01" /></label>
+            <label>Finish time (mm:ss or h:mm:ss)<input type="text" id="raceTime" placeholder="25:00" /></label>
+          </div>
+        </details>
+
+        <details>
+          <summary>C. Cooper 12-minute test</summary>
+          <p class="hint">Run as far as you can in exactly 12 minutes (track or flat road).</p>
+          <div class="grid">
+            <label>Distance covered (m)<input type="number" id="cooper" min="500" max="5000" step="1" /></label>
+          </div>
+        </details>
+
+        <details>
+          <summary>D. Rockport 1-mile walk test</summary>
+          <p class="hint">Walk 1.6 km (1 mile) as fast as possible — no running — and note your HR at the finish.</p>
+          <div class="grid">
+            <label>Walk time (mm:ss)<input type="text" id="walkTime" placeholder="14:30" /></label>
+            <label>HR at finish (bpm)<input type="number" id="walkHr" min="60" max="220" step="1" /></label>
+          </div>
+        </details>
+      </section>
+
+      <!-- LIFESTYLE -->
+      <section class="card">
+        <h2>4. Activity, sleep & lifestyle</h2>
+        <p class="hint">Use weekly averages over the last 4 weeks. Strava/Decathlon Coach show time in HR zones per activity.</p>
+        <div class="grid">
+          <label>Easy/moderate cardio (min/week)<input type="number" id="zLow" min="0" max="3000" step="5" value="" />
+            <small>Time in HR zones 1–3 (conversational pace, walks, easy runs).</small></label>
+          <label>Hard cardio (min/week)<input type="number" id="zHigh" min="0" max="1000" step="5" />
+            <small>Time in HR zones 4–5 (tempo, intervals, races).</small></label>
+          <label>General activity level
+            <select id="par">
+              <option value="0">0 — Avoid walking/exertion</option>
+              <option value="1">1 — Light activity, occasional walks</option>
+              <option value="2">2 — Moderate activity &lt; 1 h/week</option>
+              <option value="3" selected>3 — Moderate activity 1–3 h/week</option>
+              <option value="4">4 — Moderate activity &gt; 3 h/week</option>
+              <option value="5">5 — Vigorous exercise &lt; 1.5 h/week</option>
+              <option value="6">6 — Vigorous exercise 1.5–3 h/week</option>
+              <option value="7">7 — Vigorous exercise &gt; 3 h/week</option>
+            </select>
+            <small id="parHint">Fills in automatically from your cardio minutes. Pick it yourself only if you leave both cardio boxes empty.</small>
+          </label>
+          <label>Strength training (min/week)<input type="number" id="strength" min="0" max="1500" step="5" /></label>
+          <label>Daily steps (average)<input type="number" id="steps" min="0" max="50000" step="100" /></label>
+          <label>Sleep per night (hours)<input type="number" id="sleep" min="3" max="12" step="0.1" /></label>
+          <label>Bedtime consistency
+            <select id="sleepVar">
+              <option value="">— not sure —</option>
+              <option value="20">Very consistent (within ±30 min)</option>
+              <option value="45">Mostly consistent (±30–60 min)</option>
+              <option value="75">Variable (±1–1.5 h)</option>
+              <option value="120">Very irregular (more than ±1.5 h)</option>
+            </select>
+          </label>
+          <label>Smoking
+            <select id="smoke">
+              <option value="never">Never</option>
+              <option value="former">Former smoker</option>
+              <option value="current">Current smoker</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button type="submit" class="primary">Calculate</button>
+        <button type="button" id="targetBtn" class="secondary">Show targets: 2 years younger</button>
+        <button type="button" id="restoreBtn" class="secondary" hidden>Restore my values</button>
+        <button type="button" id="resetBtn" class="ghost">Clear saved data</button>
+      </div>
+      <p id="error" class="error" role="alert"></p>
+    </form>
+
+    <div id="results" hidden>
+      <section class="card target" id="targetCard" hidden>
+        <h2>Targets to be 2 years younger</h2>
+        <p id="targetSummary" class="hint"></p>
+        <table id="targetTable"><thead><tr><th>Metric</th><th>Now</th><th>Target</th></tr></thead><tbody></tbody></table>
+        <p id="targetNotes" class="hint"></p>
+        <div class="actions">
+          <button type="button" id="loadTargetsBtn" class="secondary">Load these targets into the form</button>
+        </div>
+      </section>
+
+      <section class="card highlight">
+        <div class="kpis">
+          <div class="kpi">
+            <span class="kpi-label">VO₂max</span>
+            <span class="kpi-value" id="kVo2">—</span>
+            <span class="kpi-sub" id="kVo2Sub"></span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Fitness Age <small>(Garmin-style)</small></span>
+            <span class="kpi-value" id="kFit">—</span>
+            <span class="kpi-sub" id="kFitSub"></span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Body Age <small>(Whoop-style)</small></span>
+            <span class="kpi-value" id="kBody">—</span>
+            <span class="kpi-sub" id="kBodySub"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>VO₂max — estimates by method</h2>
+        <p class="hint">The headline number is a confidence-weighted average. Performance-based methods (A–D) count much more than formula-only ones.</p>
+        <table id="vo2Table"><thead><tr><th>Method</th><th>VO₂max</th><th>Weight</th><th>Notes</th></tr></thead><tbody></tbody></table>
+        <div id="vo2Scale" class="scale"></div>
+      </section>
+
+      <section class="card">
+        <h2>Fitness Age breakdown</h2>
+        <p class="hint">Like Garmin: starts from the age at which your VO₂max is average for your sex, then adjusts for body composition, resting HR and weekly intensity minutes.</p>
+        <div id="fitBreakdown" class="bars"></div>
+      </section>
+
+      <section class="card">
+        <h2>Body Age breakdown</h2>
+        <p class="hint">Like Whoop Age: each habit adds or removes years from your calendar age, based on how strongly it is linked to long-term health and longevity. Green = younger, red = older.</p>
+        <div id="bodyBreakdown" class="bars"></div>
+      </section>
+
+      <section class="card">
+        <h2>Your heart-rate zones</h2>
+        <p class="hint">Heart-rate-reserve (Karvonen) zones using resting HR <span id="zRhr"></span> and max HR <span id="zMax"></span>. You can enter these as custom zones in Decathlon Coach / Strava.</p>
+        <table id="zoneTable"><thead><tr><th>Zone</th><th>Purpose</th><th>HR range</th></tr></thead><tbody></tbody></table>
+      </section>
+    </div>
+
+    <section class="card" id="historyCard" hidden>
+      <h2>Your progress</h2>
+      <p class="hint">Saved each time you press Calculate (one entry per day). Values from "Load these targets" aren't saved, since they're hypothetical.</p>
+      <div class="table-scroll">
+        <table id="historyTable"><thead><tr><th>Date</th><th>VO₂max</th><th>Fitness Age</th><th>Body Age</th><th>Resting HR</th><th>Weight</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section class="card disclaimer">
+      <p><strong>Note:</strong> All results are estimates from published formulas (Uth–Sørensen, Jackson non-exercise model, ACSM running equation with heart-rate reserve, Daniels VDOT, Cooper, Rockport). The Fitness Age and Body Age are this site's own versions inspired by Garmin and Whoop — not their proprietary algorithms. Not medical advice. Your data is saved in your browser. If you sign in with Google, it's also saved to a hidden app folder in your own Google Drive, which only this app can see. It's never sent anywhere else.</p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="sync.js"></script>
+</body>
+</html>
