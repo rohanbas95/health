@@ -268,14 +268,87 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(renderTrends, 150);
 });
 
+/* ---------- Summary rings at the top (latest saved data) ---------- */
+function relDay(key) {
+  const diff = Math.round((new Date(dayKey() + "T00:00:00") - new Date(key + "T00:00:00")) / 864e5);
+  return diff === 0 ? "today" : diff === 1 ? "yesterday" : fmtShortDate(new Date(key + "T00:00:00"));
+}
+function relWeek(key) {
+  const diff = Math.round((weekMonday(weekKey()) - weekMonday(key)) / (7 * 864e5));
+  return diff === 0 ? "this week" : diff === 1 ? "last week" : "wk of " + fmtShortDate(weekMonday(key));
+}
+function deltaHtml(now, before, dec, lowerIsBetter) {
+  if (!Number.isFinite(now) || !Number.isFinite(before)) return "";
+  const d = now - before;
+  if (Math.abs(d) < Math.pow(10, -dec) / 2) return `<span class="muted">= last wk</span>`;
+  const good = lowerIsBetter ? d < 0 : d > 0;
+  return `<span class="${good ? "younger" : "older"}">${d > 0 ? "▲" : "▼"}${Math.abs(d).toFixed(dec)}</span>`;
+}
+
+function ringHtml({ id, label, value, fill, color, line1, line2, tab, empty }) {
+  return `<button type="button" class="sum-item${empty ? " empty" : ""}" data-goto="${tab}" aria-label="${esc(label)}: ${esc(empty ? "no data yet" : value)}">
+    <span class="sum-ring" style="--p:${empty ? 0 : clamp(fill, 3, 100)};--c:${color}">
+      <span class="sum-value">${esc(empty ? "—" : value)}</span>
+    </span>
+    <span class="sum-label">${esc(label)}</span>
+    <span class="sum-line">${line1 || ""}</span>
+    <span class="sum-line muted">${line2 || ""}</span>
+  </button>`;
+}
+
+function renderSummary() {
+  const m = loadMeta();
+  const weeks = liveEntries(m.history);
+  const days = liveEntries(m.daily);
+  const [wKey, w] = weeks[0] || [];
+  const prev = weeks[1] ? weeks[1][1] : {};
+  const [dKey, d] = days[0] || [];
+  const sex = weeklyInputs().sex === "female" ? "female" : "male";
+  const rings = [];
+
+  if (d) {
+    const z = readyZone(d.score);
+    rings.push({ label: "Readiness", value: String(d.score), fill: d.score, color: z.color, tab: "readiness",
+      line1: `<span class="status-dot" style="background:${z.color}"></span>${z.name}`, line2: relDay(dKey) });
+  } else {
+    rings.push({ label: "Readiness", empty: true, color: VIZ.ref, tab: "readiness", line2: "Do a morning check-in" });
+  }
+
+  if (w) {
+    const ratio = w.vo2 / vo2Norm(w.age, sex);
+    const cat = VO2_CATEGORIES.find((c) => ratio < c.maxRatio);
+    rings.push({ label: "VO₂max", value: fmtNum(w.vo2, 1), fill: ((ratio - 0.6) / 0.8) * 100, color: cat.color, tab: "trends",
+      line1: `${cat.name} ${deltaHtml(w.vo2, prev.vo2, 1, false)}`, line2: relWeek(wKey) });
+    const ageRing = (label, val, dec, prevVal) => {
+      const diff = val - w.age;
+      const color = diff <= -1 ? VIZ.good : diff >= 1 ? VIZ.crit : VIZ.warn;
+      const txt = Math.abs(diff) < 0.5 ? "= your age" : `${Math.abs(diff).toFixed(dec ? 1 : 0)} y ${diff < 0 ? "younger" : "older"}`;
+      return { label, value: fmtNum(val, dec), fill: 50 - diff * 5, color, tab: "trends",
+        line1: `${txt} ${deltaHtml(val, prevVal, dec, true)}`, line2: relWeek(wKey) };
+    };
+    rings.push(ageRing("Fitness Age", w.fitnessAge, 0, prev.fitnessAge));
+    rings.push(ageRing("Body Age", w.bodyAge, 1, prev.bodyAge));
+  } else {
+    ["VO₂max", "Fitness Age", "Body Age"].forEach((label) =>
+      rings.push({ label, empty: true, color: VIZ.ref, tab: "checkin", line2: "Press Calculate weekly" }));
+  }
+  $("summary").innerHTML = rings.map(ringHtml).join("");
+}
+$("summary").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-goto]");
+  if (b) showTab(b.dataset.goto);
+});
+
 /** Called by app.js / sync.js / readiness.js after data changes. */
 function refreshTracker() {
+  renderSummary();
   fillWeekPicker();
   updateDailyFill();
   if (currentTab === "trends") renderTrends();
   if (currentTab === "history") renderHistoryTables();
 }
 
+renderSummary();
 fillWeekPicker();
 updateDailyFill();
 showTab(location.hash.slice(1) || "checkin", false);

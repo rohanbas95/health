@@ -20,7 +20,7 @@ const READY_ZONES = [
   { min: 0, key: "red", name: "Red", label: "Needs recovery", color: VIZ.crit,
     advice: "Prioritise recovery: rest, an easy walk, mobility or stretching, plenty of water and an early night." },
 ];
-const readyZone = (score) => READY_ZONES.find((z) => score >= z.min);
+const readyZone = (score) => READY_ZONES.find((z) => score >= z.min) || READY_ZONES[READY_ZONES.length - 1];
 
 const avg = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 const sdev = (a) => { const m = avg(a); return Math.sqrt(avg(a.map((x) => (x - m) * (x - m)))); };
@@ -55,6 +55,10 @@ function readinessBaseline(daily, key) {
 }
 
 function computeReadiness(e, base) {
+  // Fill in defaults for anything missing (e.g. entries from older versions)
+  e = { sleepQ: 3, load: 2, sore: 1, stress: 1, energy: 1, alcohol: 0, ill: 0, ...e };
+  for (const k of ["sleepQ", "load", "sore", "stress", "energy", "alcohol", "ill"]) if (!Number.isFinite(e[k])) e[k] = { sleepQ: 3, load: 2, sore: 1, stress: 1, energy: 1 }[k] ?? 0;
+  if (!Number.isFinite(e.sleep)) e.sleep = 7;
   const comps = [];
   const hasHrv = Number.isFinite(e.hrv) && e.hrv > 0;
 

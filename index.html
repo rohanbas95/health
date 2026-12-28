@@ -21,6 +21,8 @@
     </div>
   </header>
 
+  <section class="summary" id="summary" aria-label="Latest results"></section>
+
   <nav class="tabs" role="tablist">
     <button type="button" role="tab" data-tab="checkin">Weekly check-in</button>
     <button type="button" role="tab" data-tab="readiness">Daily readiness</button>
@@ -79,7 +81,8 @@
           <label>Resting heart rate (bpm)<input type="number" id="rhr" min="30" max="120" step="1" required />
             <small>Wear your strap for 3–5 min lying still right after waking; take the lowest steady value.</small></label>
           <label>Max heart rate (bpm) <em>optional</em><input type="number" id="hrmax" min="120" max="230" step="1" />
-            <small>Highest HR you have seen in an all-out effort (check Strava's activity HR graphs). Leave empty to estimate it from age.</small></label>
+            <small>Highest HR you have seen in an all-out effort (check Strava's activity HR graphs). Leave empty to estimate it from age.</small>
+            <small id="peakHint" class="peak-hint" hidden></small></label>
           <label>HRV — RMSSD (ms) <em>optional</em><input type="number" id="hrv" min="5" max="250" step="1" />
             <small>Morning RMSSD from an HRV app (e.g. Elite HRV, HRV4Training) using your strap.</small></label>
         </div>
@@ -120,6 +123,19 @@
         <details>
           <summary>D. Rockport 1-mile walk test</summary>
           <p class="hint">Walk 1.6 km (1 mile) as fast as possible — no running — and note your HR at the finish.</p>
+          <div class="strap-box">
+            <button type="button" id="walkStrapBtn" class="secondary strap-only">❤ Do the walk with the chest strap</button>
+            <div id="walkPanel" class="measure-panel" hidden>
+              <div class="measure-live"><span class="measure-hr" id="walkHrLive">--</span><span class="measure-unit">bpm</span></div>
+              <div class="measure-timer" id="walkTimer">0:00</div>
+              <p class="hint" id="walkMsg">Measure 1.6 km first (4 laps of a 400 m track, or use a map). Tap Start as you begin walking and Finish when you reach 1.6 km.</p>
+              <div class="actions">
+                <button type="button" id="walkStart" class="primary">Start</button>
+                <button type="button" id="walkFinish" class="primary" hidden>Finish</button>
+                <button type="button" id="walkCancel" class="ghost">Cancel</button>
+              </div>
+            </div>
+          </div>
           <div class="grid">
             <label>Walk time (mm:ss)<input type="text" id="walkTime" placeholder="14:30" /></label>
             <label>HR at finish (bpm)<input type="number" id="walkHr" min="60" max="220" step="1" /></label>
@@ -259,6 +275,26 @@
       <section class="card">
         <h2>Morning check-in</h2>
         <p class="hint">Do this right after waking, before coffee. Wear your chest strap lying still for 2–3 minutes, then note your resting HR (and HRV if you use an HRV app). Your score compares today with <strong>your own</strong> recent normal, so it gets more accurate after a few days.</p>
+        <div class="strap-box">
+          <div class="strap-row">
+            <button type="button" id="measureBtn" class="primary strap-only">❤ Measure with chest strap</button>
+            <label class="inline-label">Length
+              <select id="measureLen">
+                <option value="60">1 min</option>
+                <option value="120" selected>2 min</option>
+                <option value="180">3 min</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint" id="strapHint">Wet the strap pads, put it on and lie down. Close Strava and Decathlon Coach first, since the strap can only connect to one app at a time. The page measures your resting HR and HRV and fills them in below.</p>
+          <div id="measurePanel" class="measure-panel" hidden>
+            <div class="measure-live"><span class="measure-hr" id="measureHr">--</span><span class="measure-unit">bpm</span></div>
+            <div class="measure-phase" id="measurePhase">Connecting…</div>
+            <div class="meter"><div class="meter-fill" id="measureBar" style="width:0%;background:var(--accent)"></div></div>
+            <p class="hint" id="measureStats"></p>
+            <div class="actions"><button type="button" id="measureCancel" class="ghost">Cancel</button></div>
+          </div>
+        </div>
         <div class="grid">
           <label>Date<input type="date" id="dDate" required /></label>
           <label>Resting heart rate (bpm)<input type="number" id="dRhr" min="30" max="130" step="1" required /></label>
@@ -386,10 +422,19 @@
     </section>
   </main>
 
+  <div id="hrPill" class="hr-pill" hidden>
+    <span class="hr-heart" aria-hidden="true">❤</span>
+    <span><strong id="pillHr">--</strong> bpm</span>
+    <span class="pill-zone" id="pillZone"></span>
+    <span class="pill-peak" id="pillPeak"></span>
+    <button type="button" id="pillClose" class="link" title="Disconnect strap" aria-label="Disconnect strap">✕</button>
+  </div>
+
   <script src="app.js"></script>
   <script src="charts.js"></script>
   <script src="readiness.js"></script>
   <script src="tracker.js"></script>
+  <script src="hrm.js"></script>
   <script src="sync.js"></script>
 </body>
 </html>

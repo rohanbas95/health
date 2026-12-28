@@ -10,6 +10,8 @@ Your data stays in your browser's `localStorage` and is never uploaded anywhere.
 
 ## Tabs
 
+At the very top, four rings show your **latest** Readiness, VO₂max, Fitness Age and Body Age. Each shows when it was recorded and the change since the previous week. Tap a ring to open its tab.
+
 | Tab | What it's for |
 |---|---|
 | **Weekly check-in** | Once a week, update what changed and press **Calculate**. Results are saved for the week you pick (you can backfill up to 11 weeks back). If you did daily check-ins that week, it offers to fill in your average resting HR, HRV and sleep. |
@@ -29,10 +31,19 @@ python3 -m http.server 8000   # then visit http://localhost:8000
 
 ## Host on GitHub Pages
 
-1. Create a new GitHub repository and push all the files (`index.html`, `style.css`, `app.js`, `charts.js`, `readiness.js`, `tracker.js`, `sync.js`) to the `main` branch.
+1. Create a new GitHub repository and push all the files (`index.html`, `style.css`, `app.js`, `charts.js`, `readiness.js`, `tracker.js`, `hrm.js`, `sync.js`) to the `main` branch.
 2. In the repo, go to **Settings → Pages**.
 3. Under **Build and deployment**, set **Source: Deploy from a branch**, pick **Branch: main** and **folder: / (root)**, then click Save.
 4. After about a minute the site is live at `https://<your-username>.github.io/<repo-name>/`.
+
+## Chest strap (Web Bluetooth)
+
+The site can connect directly to any standard Bluetooth chest strap, including Decathlon's, using the standard Heart Rate service (0x180D). There's no app and no server. This needs **Chrome on Android or on a computer** (on iPhone, use the Bluefy browser) and the https site (GitHub Pages is fine).
+
+- **Morning reading** (Daily readiness → "Measure with chest strap"): 15 s to settle, then a 1–3 min recording. Resting HR comes from the clean beat-to-beat intervals. HRV (RMSSD) is calculated after removing irregular beats (anything outside 300–2000 ms or more than 20% from the local median). Both are filled in for you.
+- **Live badge**: shows current HR, zone (from your resting and max HR) and the session peak on every tab. If the peak is above your entered max HR, the Heart section offers to use it.
+- **Rockport walk test**: a guided timer that fills in the walk time and your average HR over the last 5 s as the finish HR.
+- The screen is kept on during readings (Wake Lock). Close Strava and Decathlon Coach first, because a strap can only connect to one app at a time.
 
 ## Google sign-in & sync
 
