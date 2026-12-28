@@ -278,6 +278,7 @@
         <div class="strap-box">
           <div class="strap-row">
             <button type="button" id="camBtn" class="primary">📷 Measure HRV with phone camera</button>
+            <label class="inline-label"><input type="checkbox" id="camFlash" checked /> Use flash</label>
             <button type="button" id="measureBtn" class="secondary strap-only">❤ Measure with chest strap</button>
             <label class="inline-label">Length
               <select id="measureLen">
@@ -287,7 +288,7 @@
               </select>
             </label>
           </div>
-          <p class="hint"><strong>Camera:</strong> lie or sit still, rest your hand, and cover the rear camera <em>and</em> flash with your fingertip, pressing lightly. For the best check, connect your chest strap first: the page then compares both heart rates.</p>
+          <p class="hint"><strong>Camera:</strong> rest your hand and phone on a table, cover the rear camera <em>and</em> flash with your fingertip and press lightly. <strong>Flash too hot?</strong> 1 min is enough, and you can tap "Finish now" after 45 s. Or turn off "Use flash" and point the camera at a bright lamp or window through your fingertip. For the best check, connect your chest strap first: the page then compares both heart rates.</p>
           <p class="hint" id="strapHint"><strong>Chest strap:</strong> wet the pads and lie down, with Strava and Decathlon Coach closed. Resting HR from the strap is accurate. HRV is only filled in if the strap's beat timing passes the precision check.</p>
           <div id="camPanel" class="measure-panel" hidden>
             <div class="cam-row">
@@ -303,7 +304,10 @@
               <summary>Details (for comparing with other apps)</summary>
               <table><tbody id="camDiagTable"></tbody></table>
             </details>
-            <div class="actions"><button type="button" id="camCancel" class="ghost">Cancel</button></div>
+            <div class="actions">
+              <button type="button" id="camFinish" class="primary" hidden>Finish now</button>
+              <button type="button" id="camCancel" class="ghost">Cancel</button>
+            </div>
           </div>
           <div id="measurePanel" class="measure-panel" hidden>
             <div class="measure-live"><span class="measure-hr" id="measureHr">--</span><span class="measure-unit">bpm</span></div>

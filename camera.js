@@ -15,12 +15,15 @@
    ============================================================ */
 const cameraSupported = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
-const CAM_SETTLE_S = 8;       // after the finger is detected, let exposure and blood flow settle
+const CAM_SETTLE_S = 5;       // after the finger is detected, let exposure and blood flow settle
 const CAM_FS = 100;           // resampling rate for analysis (Hz)
 // The raw precision estimate assumes independent noise per sample; resampled camera noise isn't,
 // so the true timing error is larger. Calibrated on simulated finger signals (30/60 fps, varied noise).
 const CAM_SIGMA_CAL = 4.3;
 const CAM_MAX_CORRECTION = 0.3; // trust HRV only if noise accounts for ≤ 30% of the raw RMSSD
+const CAM_MAX_SIGMA = 15;       // ...and beat timing is within ±15 ms
+const CAM_MIN_FINISH_S = 45;    // "Finish now" becomes available after this much clean signal
+const FLASH_KEY = "fitness-age-lab-camflash";
 let cam = null;
 
 /* ---------- Signal processing ---------- */
@@ -176,7 +179,7 @@ function analyzeChannel(segs, ch) {
 }
 
 /* ---------- Camera + frame loop ---------- */
-async function openCamera() {
+async function openCamera(useFlash) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: { ideal: "environment" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 60 } },
@@ -188,7 +191,7 @@ async function openCamera() {
   let torch = false;
   try {
     const caps = track.getCapabilities ? track.getCapabilities() : {};
-    if (caps.torch) {
+    if (useFlash && caps.torch) {
       await track.applyConstraints({ advanced: [{ torch: true }] });
       torch = true;
     }
@@ -262,6 +265,7 @@ function camSample(t, r, g, b) {
     $("camPhase").textContent = `Measuring… ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left. Keep your finger still.`;
   }
   $("camBar").style.width = Math.min(100, (cam.recordMs / (cam.length * 1000)) * 100) + "%";
+  if (cam.recordMs >= CAM_MIN_FINISH_S * 1000 && $("camFinish").hidden) $("camFinish").hidden = false;
   if (cam.recordMs >= cam.length * 1000) finishCamera();
 }
 
@@ -310,7 +314,9 @@ async function startCamera() {
   $("camHr").textContent = "--";
   $("camPhase").textContent = "Opening the camera…";
   try {
-    const c = await openCamera();
+    const useFlash = $("camFlash").checked;
+    localStorage.setItem(FLASH_KEY, useFlash ? "1" : "0");
+    const c = await openCamera(useFlash);
     const cv = document.createElement("canvas");
     cv.width = 160; cv.height = 120;
     cam = {
@@ -326,7 +332,9 @@ async function startCamera() {
       : `Couldn't open the camera (${(err && err.message) || "unknown error"}).`;
     return;
   }
-  if (!cam.torch) $("camStats").textContent = "Couldn't turn on the flash from the browser. Measure in bright light, or the signal may be too weak.";
+  if (!$("camFlash").checked) $("camStats").textContent = "Flash off: point the camera at a bright lamp or window, with your fingertip over the lens so light shines through it.";
+  else if (!cam.torch) $("camStats").textContent = "Couldn't turn on the flash from the browser. Point the camera at a bright lamp or window through your fingertip instead.";
+  $("camFinish").hidden = true;
   // If the chest strap is connected, record its heart rate too, to cross-check the camera's beat detection
   if (HRM.char && HRM.device && HRM.device.gatt.connected) {
     cam.strapListener = (m) => { if (cam && cam.lastRecWall && m.hr) cam.strapHrs.push(m.hr); };
@@ -339,6 +347,7 @@ async function startCamera() {
 
 function finishCamera() {
   const c = cam;
+  $("camFinish").hidden = true;
   closeCamera();
   cam = null;
   $("camBtn").disabled = false;
@@ -363,7 +372,7 @@ function finishCamera() {
   if (a.keptFrac < 0.8) issues.push(`${Math.round((1 - a.keptFrac) * 100)}% of beats were irregular and had to be removed (finger movement or pressure changes).`);
   if (a.kept < 40) issues.push(`Only ${a.kept} clean beats were found; at least 40 are needed.`);
   if (!a.rawRmssd) issues.push("Not enough clean beats in a row to calculate HRV.");
-  else if (a.correction > CAM_MAX_CORRECTION || a.sigmaMs > 10) issues.push(`The pulse signal was too noisy for precise beat timing (about ±${a.sigmaMs.toFixed(1)} ms per beat) compared with your HRV. Rest your hand on a table, press lightly and keep completely still.`);
+  else if (a.correction > CAM_MAX_CORRECTION || a.sigmaMs > CAM_MAX_SIGMA) issues.push(`The pulse signal was too noisy for precise beat timing (about ±${a.sigmaMs.toFixed(1)} ms per beat) compared with your HRV. Rest your hand on a table, press lightly and keep completely still.`);
   if (strapHr && Math.abs(strapHr - a.hr) > 4) issues.push(`The camera's heart rate (${Math.round(a.hr)} bpm) doesn't match your chest strap (${Math.round(strapHr)} bpm), so beats were missed or double-counted.`);
   const trusted = !issues.length;
 
@@ -413,7 +422,10 @@ function finishCamera() {
 }
 
 $("camBtn").addEventListener("click", startCamera);
+$("camFinish").addEventListener("click", () => { if (cam) finishCamera(); });
+$("camFlash").checked = localStorage.getItem(FLASH_KEY) !== "0";
 $("camCancel").addEventListener("click", () => {
+  $("camFinish").hidden = true;
   closeCamera();
   cam = null;
   $("camBtn").disabled = false;

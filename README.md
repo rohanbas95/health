@@ -50,11 +50,13 @@ The site can connect directly to any standard Bluetooth chest strap, including D
 
 Daily readiness → "Measure HRV with phone camera". This uses photoplethysmography, the same method as HRV4Training and Welltory. Each pulse of blood slightly darkens a fingertip lit by the flash.
 
-1. Each video frame (about 30–60 fps) is averaged to one colour value. Recording starts 8 s after a finger is detected, and only finger-on stretches are used.
+1. Each video frame (about 30–60 fps) is averaged to one colour value. Recording starts 5 s after a finger is detected, and only finger-on stretches are used.
 2. The signal is resampled to 100 Hz with a Catmull-Rom spline and band-passed (40 ms smoothing minus a 0.8 s baseline). The pulse period is found by autocorrelation.
 3. Beats are found at the steepest upstroke. Each beat's exact time is then set by **matching it against the average pulse shape** and refining between samples with a parabola. This gives millisecond-level timing from a 30 fps camera.
 4. RR intervals go through the same cleaning as the strap, then RMSSD is calculated. The page estimates the timing noise from how well each pulse fits the template, and removes its contribution (RMSSD² − 2σ²). The calibration factor 4.3 comes from simulated finger signals.
-5. HRV is filled in only if: the camera gives at least 20 fps, at least 80% of beats are usable, there are at least 40 clean beats, the noise correction is at most 30% and timing precision is ±10 ms or better, and (if the strap is connected at the same time) the camera's heart rate is within 4 bpm of the strap's. Otherwise you get the reasons and a "Use it anyway" button.
+5. HRV is filled in only if: the camera gives at least 20 fps, at least 80% of beats are usable, there are at least 40 clean beats, the noise correction is at most 30% and timing precision is ±15 ms or better, and (if the strap is connected at the same time) the camera's heart rate is within 4 bpm of the strap's. Otherwise you get the reasons and a "Use it anyway" button.
+
+**Flash heat:** a 1-minute reading is enough, and "Finish now" appears after 45 s of clean signal. You can also untick "Use flash" and measure by pointing the camera at a bright lamp or window through your fingertip.
 
 On simulated signals, clean readings come within about 0–6% of the true RMSSD. This is not a validated medical method. The best check is to connect the chest strap first, so every camera reading is compared against the strap's heart rate.
 
