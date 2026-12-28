@@ -31,7 +31,7 @@ python3 -m http.server 8000   # then visit http://localhost:8000
 
 ## Host on GitHub Pages
 
-1. Create a new GitHub repository and push all the files (`index.html`, `style.css`, `app.js`, `charts.js`, `readiness.js`, `tracker.js`, `hrm.js`, `sync.js`) to the `main` branch.
+1. Create a new GitHub repository and push all the files (`index.html`, `style.css`, `app.js`, `charts.js`, `readiness.js`, `tracker.js`, `hrm.js`, `camera.js`, `sync.js`) to the `main` branch.
 2. In the repo, go to **Settings → Pages**.
 3. Under **Build and deployment**, set **Source: Deploy from a branch**, pick **Branch: main** and **folder: / (root)**, then click Save.
 4. After about a minute the site is live at `https://<your-username>.github.io/<repo-name>/`.
@@ -45,6 +45,18 @@ The site can connect directly to any standard Bluetooth chest strap, including D
 - **Live badge**: shows current HR, zone (from your resting and max HR) and the session peak on every tab. If the peak is above your entered max HR, the Heart section offers to use it.
 - **Rockport walk test**: a guided timer that fills in the walk time and your average HR over the last 5 s as the finish HR.
 - The screen is kept on during readings (Wake Lock). Close Strava and Decathlon Coach first, because a strap can only connect to one app at a time.
+
+## Camera HRV (phone camera + flash)
+
+Daily readiness → "Measure HRV with phone camera". This uses photoplethysmography, the same method as HRV4Training and Welltory. Each pulse of blood slightly darkens a fingertip lit by the flash.
+
+1. Each video frame (about 30–60 fps) is averaged to one colour value. Recording starts 8 s after a finger is detected, and only finger-on stretches are used.
+2. The signal is resampled to 100 Hz with a Catmull-Rom spline and band-passed (40 ms smoothing minus a 0.8 s baseline). The pulse period is found by autocorrelation.
+3. Beats are found at the steepest upstroke. Each beat's exact time is then set by **matching it against the average pulse shape** and refining between samples with a parabola. This gives millisecond-level timing from a 30 fps camera.
+4. RR intervals go through the same cleaning as the strap, then RMSSD is calculated. The page estimates the timing noise from how well each pulse fits the template, and removes its contribution (RMSSD² − 2σ²). The calibration factor 4.3 comes from simulated finger signals.
+5. HRV is filled in only if: the camera gives at least 20 fps, at least 80% of beats are usable, there are at least 40 clean beats, the noise correction is at most 30% and timing precision is ±10 ms or better, and (if the strap is connected at the same time) the camera's heart rate is within 4 bpm of the strap's. Otherwise you get the reasons and a "Use it anyway" button.
+
+On simulated signals, clean readings come within about 0–6% of the true RMSSD. This is not a validated medical method. The best check is to connect the chest strap first, so every camera reading is compared against the strap's heart rate.
 
 ## Google sign-in & sync
 

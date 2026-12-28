@@ -277,7 +277,8 @@
         <p class="hint">Do this right after waking, before coffee. Wear your chest strap lying still for 2–3 minutes, then note your resting HR (and HRV if you use an HRV app). Your score compares today with <strong>your own</strong> recent normal, so it gets more accurate after a few days.</p>
         <div class="strap-box">
           <div class="strap-row">
-            <button type="button" id="measureBtn" class="primary strap-only">❤ Measure with chest strap</button>
+            <button type="button" id="camBtn" class="primary">📷 Measure HRV with phone camera</button>
+            <button type="button" id="measureBtn" class="secondary strap-only">❤ Measure with chest strap</button>
             <label class="inline-label">Length
               <select id="measureLen">
                 <option value="60">1 min</option>
@@ -286,7 +287,24 @@
               </select>
             </label>
           </div>
-          <p class="hint" id="strapHint">Wet the strap pads, put it on and lie down. Close Strava and Decathlon Coach first, since the strap can only connect to one app at a time. The page measures your resting HR and HRV and fills them in below.</p>
+          <p class="hint"><strong>Camera:</strong> lie or sit still, rest your hand, and cover the rear camera <em>and</em> flash with your fingertip, pressing lightly. For the best check, connect your chest strap first: the page then compares both heart rates.</p>
+          <p class="hint" id="strapHint"><strong>Chest strap:</strong> wet the pads and lie down, with Strava and Decathlon Coach closed. Resting HR from the strap is accurate. HRV is only filled in if the strap's beat timing passes the precision check.</p>
+          <div id="camPanel" class="measure-panel" hidden>
+            <div class="cam-row">
+              <video id="camVideo" playsinline muted></video>
+              <canvas id="camWave" width="600" height="110" aria-label="Live pulse wave"></canvas>
+            </div>
+            <div class="measure-live"><span class="measure-hr" id="camHr">--</span><span class="measure-unit">bpm</span></div>
+            <div class="measure-phase" id="camPhase"></div>
+            <div class="meter"><div class="meter-fill" id="camBar" style="width:0%;background:var(--accent)"></div></div>
+            <p class="hint" id="camStats"></p>
+            <div id="camWarn" class="hrv-warn" hidden></div>
+            <details id="camDiag" class="diag" hidden>
+              <summary>Details (for comparing with other apps)</summary>
+              <table><tbody id="camDiagTable"></tbody></table>
+            </details>
+            <div class="actions"><button type="button" id="camCancel" class="ghost">Cancel</button></div>
+          </div>
           <div id="measurePanel" class="measure-panel" hidden>
             <div class="measure-live"><span class="measure-hr" id="measureHr">--</span><span class="measure-unit">bpm</span></div>
             <div class="measure-phase" id="measurePhase">Connecting…</div>
@@ -443,6 +461,7 @@
   <script src="readiness.js"></script>
   <script src="tracker.js"></script>
   <script src="hrm.js"></script>
+  <script src="camera.js"></script>
   <script src="sync.js"></script>
 </body>
 </html>
