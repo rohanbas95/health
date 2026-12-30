@@ -47,19 +47,31 @@ function onHrNotification(ev) {
   updatePill();
 }
 
+const BAND_NAME_PREFIXES = ["Mi Smart Band", "Mi Band", "Xiaomi Smart Band", "Smart Band", "Redmi"];
+
 async function connectStrap() {
   if (HRM.char && HRM.device && HRM.device.gatt.connected) return;
   if (!bluetoothSupported()) {
     throw new Error("This browser can't use Bluetooth. Open the site in Chrome on Android or on a computer (or the Bluefy app on iPhone).");
   }
   if (!HRM.device) {
-    // Shows Chrome's device picker; only heart-rate straps are listed
-    HRM.device = await navigator.bluetooth.requestDevice({ filters: [{ services: ["heart_rate"] }] });
+    // Shows Chrome's device picker. Straps announce the heart-rate service; Mi / Xiaomi bands
+    // usually don't (even with heart rate sharing on), so they are also matched by name.
+    HRM.device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: ["heart_rate"] }, ...BAND_NAME_PREFIXES.map((namePrefix) => ({ namePrefix }))],
+      optionalServices: ["heart_rate"],
+    });
     HRM.device.addEventListener("gattserverdisconnected", onStrapDisconnected);
   }
   HRM.manualDisconnect = false;
   const server = await HRM.device.gatt.connect();
-  const svc = await server.getPrimaryService("heart_rate");
+  let svc;
+  try { svc = await server.getPrimaryService("heart_rate"); } catch (e) {
+    const name = HRM.device.name || "This device";
+    HRM.device.gatt.disconnect();
+    HRM.device = null;
+    throw new Error(`${name} connected but isn't sharing heart rate. On the band, turn on heart rate sharing (on some bands it only works during a workout: start one, e.g. "Freestyle"), then try again.`);
+  }
   HRM.char = await svc.getCharacteristic("heart_rate_measurement");
   HRM.char.addEventListener("characteristicvaluechanged", onHrNotification);
   await HRM.char.startNotifications();
@@ -91,7 +103,7 @@ function strapErrorMessage(err) {
   if (!err) return "";
   if (err.name === "NotFoundError") return ""; // user closed the device picker
   if (err.name === "SecurityError") return "Bluetooth needs the secure (https) version of the site.";
-  if (err.name === "NetworkError") return "Couldn't connect to the strap. Wet the pads, make sure no other app (Strava, Decathlon Coach) is connected to it, and try again.";
+  if (err.name === "NetworkError") return "Couldn't connect. For a chest strap: wet the pads and close Strava / Decathlon Coach. For a Mi Band: keep heart rate sharing on and the band close to the phone, then try again.";
   return err.message || "Couldn't connect to the strap.";
 }
 
