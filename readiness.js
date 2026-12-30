@@ -9,8 +9,7 @@
      How you feel ............ 15%   (soreness, stress, energy)
    Without HRV: resting HR 35%, sleep 40%, feel 25%.
    Alcohol subtracts points; feeling ill caps the score at 25.
-   Until there are 3 days of history, the baseline comes from the weekly check-in values
-   (or typical values for your age).
+   Until there are 3 days of history, the baseline uses typical values for your age.
    ============================================================ */
 const READY_ZONES = [
   { min: 67, key: "green", name: "Green", label: "Ready to perform", color: VIZ.good,
@@ -45,11 +44,11 @@ function readinessBaseline(daily, key) {
   const age = ageFromDob(w.dob) || 35;
   const rhr = rhrs.length >= 3
     ? { mean: avg(rhrs), sd: Math.max(2, sdev(rhrs)), n: rhrs.length, personal: true }
-    : { mean: parseFloat(w.rhr) || 62, sd: 3, n: rhrs.length, personal: false };
+    : { mean: rhrs.length ? avg(rhrs) : 62, sd: 3, n: rhrs.length, personal: false };
   const lns = hrvs.map(Math.log);
   const hrv = hrvs.length >= 3
     ? { meanLn: avg(lns), sdLn: Math.max(0.08, sdev(lns)), n: hrvs.length, personal: true }
-    : { meanLn: Math.log(parseFloat(w.hrv) || hrvNorm(age)), sdLn: 0.15, n: hrvs.length, personal: false };
+    : { meanLn: lns.length ? avg(lns) : Math.log(hrvNorm(age)), sdLn: 0.15, n: hrvs.length, personal: false };
   hrv.mean = Math.exp(hrv.meanLn);
   return { rhr, hrv };
 }
@@ -109,6 +108,10 @@ function readinessTips(res, e, base) {
 /* ---------- UI ---------- */
 const DAILY_FIELDS = { dRhr: "rhr", dHrv: "hrv", dSleep: "sleep", dSleepQ: "sleepQ", dLoad: "load", dSore: "sore", dStress: "stress", dEnergy: "energy", dAlcohol: "alcohol", dIll: "ill" };
 const DAILY_DEFAULTS = { dSleepQ: "3", dLoad: "2", dSore: "1", dStress: "1", dEnergy: "1", dAlcohol: "0", dIll: "0" };
+const ALC_LABELS = ["none", "1–2 drinks", "3 or more drinks"];
+
+const shiftKey = (key, days) => { const d = new Date(key + "T12:00:00"); d.setDate(d.getDate() + days); return dayKey(d); };
+const liveEntry = (map, key) => (map && map[key] && !map[key].deleted ? map[key] : null);
 
 function readDailyForm() {
   const e = {};
@@ -116,18 +119,55 @@ function readDailyForm() {
     const v = parseFloat($(id).value);
     e[k] = Number.isFinite(v) ? v : null;
   }
+  e.bed = $("dBed").value || null;
+  e.wake = $("dWake").value || null;
   if (!$("dDate").value) throw new Error("Please pick a date.");
   if (!e.rhr) throw new Error("Please enter your morning resting heart rate.");
-  if (e.sleep === null) throw new Error("Please enter how many hours you slept.");
+  if (e.sleep === null) throw new Error("Please enter how many hours you slept (or your bed and wake times).");
   return e;
 }
 
-function fillDailyForm(entry) {
+/** Morning values that come from last night's evening check-in (training load, alcohol). */
+function eveningPrefill(key) {
+  const prev = liveEntry(loadMeta().evening, shiftKey(key, -1));
+  $("loadPrefill").textContent = prev && Number.isFinite(prev.effort) ? "· from last evening" : "";
+  $("alcPrefill").textContent = prev && Number.isFinite(prev.alcohol) ? "· from last evening" : "";
+  return prev;
+}
+
+function fillDailyForm(entry, key) {
   for (const [id, k] of Object.entries(DAILY_FIELDS)) {
     $(id).value = entry && entry[k] !== null && entry[k] !== undefined ? String(entry[k]) : (DAILY_DEFAULTS[id] || "");
   }
+  $("dBed").value = (entry && entry.bed) || "";
+  $("dWake").value = (entry && entry.wake) || "";
+  const prev = eveningPrefill(key);
+  if (!entry && prev) {
+    if (Number.isFinite(prev.effort)) $("dLoad").value = String(prev.effort);
+    if (Number.isFinite(prev.alcohol)) $("dAlcohol").value = String(prev.alcohol);
+  }
+  if (entry) { $("loadPrefill").textContent = ""; $("alcPrefill").textContent = ""; }
 }
 
+/** Hours between bed and wake time (crossing midnight is fine). */
+function sleepFromTimes(bed, wake) {
+  if (!bed || !wake) return null;
+  const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  let diff = toMin(wake) - toMin(bed);
+  if (diff <= 0) diff += 1440;
+  return Math.round(diff / 6) / 10;
+}
+function updateSleepFromTimes() {
+  const h = sleepFromTimes($("dBed").value, $("dWake").value);
+  if (h === null) { $("sleepCalcHint").textContent = "Filled in from bed and wake times if you enter both (you can adjust it)."; return; }
+  if (h > 16) { $("sleepCalcHint").textContent = "Bed and wake times give more than 16 h. Please check them."; return; }
+  // Time in bed includes falling asleep and waking in the night, so take ~5% off
+  const asleep = Math.round(h * 0.95 * 10) / 10;
+  $("dSleep").value = String(asleep);
+  $("sleepCalcHint").textContent = `${h} h in bed, about ${asleep} h asleep (5% taken off for falling asleep and waking up). Adjust it if your watch says otherwise.`;
+}
+$("dBed").addEventListener("change", updateSleepFromTimes);
+$("dWake").addEventListener("change", updateSleepFromTimes);
 function renderReadiness(key, e, res, base) {
   const z = readyZone(res.score);
   $("readinessCard").hidden = false;
@@ -155,13 +195,15 @@ function renderReadiness(key, e, res, base) {
 
 function showDailyFor(key) {
   const entry = loadMeta().daily[key];
+  showEveningFor(key);
+  updateDayStatus(key);
   if (entry && !entry.deleted) {
-    fillDailyForm(entry);
+    fillDailyForm(entry, key);
     const base = readinessBaseline(loadMeta().daily, key);
     renderReadiness(key, entry, computeReadiness(entry, base), base);
   } else {
     // New day: carry over nothing except sensible defaults
-    fillDailyForm(null);
+    fillDailyForm(null, key);
     $("readinessCard").hidden = true;
   }
 }
@@ -178,6 +220,7 @@ $("dailyForm").addEventListener("submit", (ev) => {
     m.daily[key] = { ...e, score: res.score, updatedAt: Date.now() };
     saveMeta(m);
     renderReadiness(key, e, res, base);
+    updateDayStatus(key);
     refreshViews();
     notifyChange();
     $("readinessCard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -187,18 +230,82 @@ $("dailyForm").addEventListener("submit", (ev) => {
 });
 $("dDate").addEventListener("change", () => { if ($("dDate").value) showDailyFor($("dDate").value); });
 
-/** Averages of the daily check-ins inside an ISO week (used to pre-fill the weekly form). */
-function weekDailyAverages(wk) {
-  const days = Object.entries(loadMeta().daily).filter(([k, e]) => !e.deleted && weekKey(new Date(k + "T00:00:00")) === wk).map(([, e]) => e);
-  const pick = (k) => days.map((e) => e[k]).filter((v) => Number.isFinite(v) && v > 0);
-  const r = pick("rhr"), h = pick("hrv"), s = pick("sleep");
-  return {
-    n: days.length,
-    rhr: r.length ? Math.round(avg(r)) : null,
-    hrv: h.length ? Math.round(avg(h)) : null,
-    sleep: s.length ? Math.round(avg(s) * 10) / 10 : null,
-  };
+function updateDayStatus(key) {
+  const m = loadMeta();
+  const mo = !!liveEntry(m.daily, key), ev = !!liveEntry(m.evening, key);
+  const today = dayKey();
+  const when = key === today ? "Today" : key === shiftKey(today, -1) ? "Yesterday" : "";
+  $("dayStatus").textContent = `${when ? when + ": " : ""}morning ${mo ? "✓" : "—"} · evening ${ev ? "✓" : "—"}`;
+  $("dayNext").disabled = key >= today;
 }
+function goToDay(key) {
+  if (key > dayKey()) key = dayKey();
+  $("dDate").value = key;
+  $("dError").textContent = "";
+  showDailyFor(key);
+}
+$("dayPrev").addEventListener("click", () => goToDay(shiftKey($("dDate").value || dayKey(), -1)));
+$("dayNext").addEventListener("click", () => goToDay(shiftKey($("dDate").value || dayKey(), 1)));
+
+/* ---------- Evening check-in: today's activity ---------- */
+const EVENING_FIELDS = { eZLow: "zLow", eZHigh: "zHigh", eStrength: "strength", eSteps: "steps", eWeight: "weight", eEffort: "effort", eAlcohol: "alcohol" };
+const EVENING_DEFAULTS = { eEffort: "2", eAlcohol: "0" };
+let effortTouched = false;
+
+/** Suggests "how hard was today" from the minutes entered. */
+function suggestEffort() {
+  const v = (id) => parseFloat($(id).value) || 0;
+  const easy = v("eZLow"), hard = v("eZHigh"), str = v("eStrength");
+  const anyEntered = ["eZLow", "eZHigh", "eStrength"].some((id) => $(id).value !== "");
+  if (!anyEntered) return null;
+  const load = easy + 2 * hard + 0.7 * str; // rough "effort minutes"
+  return load < 10 ? 0 : load < 40 ? 1 : load < 90 ? 2 : load < 150 ? 3 : 4;
+}
+function onEveningMinutes() {
+  const s = suggestEffort();
+  if (s === null || effortTouched) return;
+  $("eEffort").value = String(s);
+  $("effortHint").textContent = `Suggested from your minutes: ${LOAD_LABELS[s].toLowerCase()}. Change it if it felt different. Tomorrow's readiness uses it.`;
+}
+["eZLow", "eZHigh", "eStrength"].forEach((id) => $(id).addEventListener("input", onEveningMinutes));
+$("eEffort").addEventListener("change", () => { effortTouched = true; });
+
+function showEveningFor(key) {
+  const e = liveEntry(loadMeta().evening, key);
+  for (const [id, k] of Object.entries(EVENING_FIELDS)) {
+    $(id).value = e && e[k] !== null && e[k] !== undefined ? String(e[k]) : (EVENING_DEFAULTS[id] || "");
+  }
+  effortTouched = !!e;
+  $("effortHint").textContent = "Suggested from your minutes. Tomorrow's readiness uses it.";
+  $("eStatus").textContent = e ? `Saved ${new Date(e.updatedAt).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}.` : "";
+}
+
+$("eveningForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const key = $("dDate").value;
+  if (!key) return;
+  const e = {};
+  for (const [id, k] of Object.entries(EVENING_FIELDS)) {
+    const v = parseFloat($(id).value);
+    e[k] = Number.isFinite(v) ? v : null;
+  }
+  const m = loadMeta();
+  m.evening[key] = { ...e, updatedAt: Date.now() };
+  // Tomorrow's morning check-in already saved? Update its training/alcohol and re-score it.
+  const next = shiftKey(key, 1), nm = liveEntry(m.daily, next);
+  let rescored = false;
+  if (nm && (nm.load !== e.effort || nm.alcohol !== e.alcohol)) {
+    const upd = { ...nm, load: e.effort ?? nm.load, alcohol: e.alcohol ?? nm.alcohol };
+    upd.score = computeReadiness(upd, readinessBaseline(m.daily, next)).score;
+    m.daily[next] = { ...upd, updatedAt: Date.now() };
+    rescored = true;
+  }
+  saveMeta(m);
+  $("eStatus").textContent = "Saved ✓" + (rescored ? " (the next morning's readiness was updated to match)." : " Tomorrow morning's check-in will pick up your training and alcohol.");
+  updateDayStatus(key);
+  refreshViews();
+  notifyChange();
+});
 
 function initReadiness() {
   $("dDate").max = dayKey();

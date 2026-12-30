@@ -10,16 +10,22 @@ Your data stays in your browser's `localStorage` and is never uploaded anywhere.
 
 ## Tabs
 
-At the very top, four rings show your **latest** Readiness, VO₂max, Fitness Age and Body Age. Each shows when it was recorded and the change since the previous week. Tap a ring to open its tab.
+At the very top, four rings show your current Readiness, VO₂max, Fitness Age and Body Age. The ▲/▼ shows the change over the last 7 days. Tap a ring to open its tab.
 
 | Tab | What it's for |
 |---|---|
-| **Weekly check-in** | Once a week, update what changed and press **Calculate**. Results are saved for the week you pick (you can backfill up to 11 weeks back). If you did daily check-ins that week, it offers to fill in your average resting HR, HRV and sleep. |
-| **Daily readiness** | Each morning: resting HR, HRV (optional), sleep and how you feel. Gives a Whoop-style readiness score from 1 to 99 (green 67+, yellow 34–66, red 0–33) with a training suggestion. |
-| **Trends** | Charts of your weekly metrics (Fitness and Body Age against your real age, VO₂max, resting HR, HRV, weight, training minutes, sleep, steps) and daily metrics (readiness, HRV, resting HR, sleep). Shows the last 12 weeks, 6 months, 1 year or everything. |
-| **History** | Tables of every weekly and daily entry. Load a past week back into the form, or delete entries; deletes sync to your other devices. |
+| **Today** | Your daily log, in two parts for the same day. **Morning:** resting HR, HRV (camera, chest strap or typed in), bed and wake time (sleep hours fill in automatically), and how you feel. Saving it gives a Whoop-style readiness score from 1 to 99 (green 67+, yellow 34–66, red 0–33) with a training suggestion. **Evening:** today's easy/hard cardio minutes, strength minutes, steps, weight (optional), how hard the day was, and alcohol. The next morning's "yesterday's training" and "alcohol" fill in from it. Use ‹ › to go back and fill in or fix a past day. |
+| **Results** | VO₂max, Fitness Age and Body Age, worked out automatically from your profile plus the daily log, with full breakdowns and the "years younger" targets. |
+| **Trends** | Fitness and Body Age against your real age, VO₂max and weekly training minutes; plus daily readiness, HRV, resting HR, sleep, steps and weight. Shows the last 12 weeks, 6 months, 1 year or everything. |
+| **History** | One row per day (morning and evening together). Open a day to edit it, or delete it; deletes sync to your other devices. Weekly check-ins from the earlier version are listed below. |
+| **Profile** | Folded away, because it rarely changes: date of birth, sex, height, usual weight, waist, body fat, max HR, smoking, and your fitness tests (run, race, Cooper, walk). **Settings** chooses how ages are calculated. |
 
-**Readiness score:** compares this morning with *your own* average over the last 30 days. HRV vs your normal counts 40% (on a log scale), resting HR vs your normal 20%, sleep vs sleep need 25%, and how you feel 15%. Sleep need is 8 h, plus up to 45 min after hard training. Without HRV, the weights become 35% resting HR, 40% sleep and 25% how you feel. Alcohol subtracts points, and feeling ill caps the score at 25. Until you have 3 days of history, your weekly values or typical values for your age are used as the baseline.
+**4 weeks or latest day (Profile → Settings):**
+- *Last 4 weeks* (default) averages resting HR, HRV and sleep over the past 28 days. Activity is turned into a weekly figure: minutes per logged day × 7, so days you didn't log don't count as zero. Results show "still calibrating" until there are 21 days.
+- *Latest day* uses your most recent morning, with activity from the last 7 days.
+- Sleep consistency comes from how much your bedtimes vary, once there are 3 or more nights.
+
+**Readiness score:** compares this morning with *your own* average over the last 30 days. HRV vs your normal counts 40% (on a log scale), resting HR vs your normal 20%, sleep vs sleep need 25%, and how you feel 15%. Sleep need is 8 h, plus up to 45 min after hard training. Without HRV, the weights become 35% resting HR, 40% sleep and 25% how you feel. Alcohol subtracts points, and feeling ill caps the score at 25. Until you have 3 days of history, typical values for your age are used as the baseline. Saving an evening re-scores the next morning if it was already entered.
 
 ## Run locally
 
@@ -62,9 +68,9 @@ On simulated signals, clean readings come within about 0–6% of the true RMSSD.
 
 ## Google sign-in & sync
 
-Signing in with Google saves your form values and progress history to `fitness-age-lab.json` in the hidden **app data folder** of your own Google Drive (`drive.appdata` scope). This works the same way as Money Manager. There's no server: the browser talks to Google directly. Only this app can see the file, and it doesn't appear in your normal Drive.
+Signing in with Google saves your profile and your whole daily log (morning and evening entries) to `fitness-age-lab.json` in the hidden **app data folder** of your own Google Drive (`drive.appdata` scope). This works the same way as Money Manager. There's no server: the browser talks to Google directly. Only this app can see the file, and it doesn't appear in your normal Drive.
 
-- When two devices have edited the form, the most recent edit wins. History is merged day by day.
+- When two devices have edited the form, the most recent edit wins. Morning and evening entries are merged day by day; for the same day the latest save wins.
 - Google's access token lasts about an hour. After that, the bar asks you to tap "Sign in again", while everything keeps working locally.
 - `sync.js` currently uses Money Manager's OAuth client ID. For sign-in to work, the site's origin must be listed under **Authorized JavaScript origins** for that client in Google Cloud Console (APIs & Services → Credentials). If both apps are hosted on the same `https://<username>.github.io`, it's already covered. For local testing, add `http://localhost:8000`.
 - To keep this app separate, create its own OAuth client in a new project, enable the Google Drive API, and replace `GOOGLE_CLIENT_ID` in `sync.js`.
@@ -75,9 +81,9 @@ Signing in with Google saves your form values and progress history to `fitness-a
 |---|---|
 | Resting HR | Wear the Decathlon strap lying still for 3–5 min right after waking and take the lowest steady value. |
 | Max HR | The highest HR in a hard race or hill sprint (Strava → activity → Heart Rate graph). |
-| Steady run (distance / time / avg HR) | Any Strava or Decathlon Coach run summary. Pick a flat, steady 20–60 min run. |
+| Steady run (distance / time / avg HR) | Any Strava or Decathlon Coach run summary. Pick a flat, steady 20–60 min run. **Average HR** is the "Avg heart rate" figure for the whole run, not the max. |
 | Race time | Your best recent 5K/10K/parkrun. |
-| Time in zones | Strava activity → "Heart Rate" zone breakdown (summed per week). |
+| Time in zones | Each Decathlon Coach (or Strava) activity's heart-rate zone breakdown. Enter each day's minutes in the evening check-in. |
 | HRV (RMSSD) | Optional. Use an HRV app such as Elite HRV or HRV4Training with the chest strap. |
 
 ## Methods

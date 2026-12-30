@@ -81,10 +81,12 @@ function plotFrame(plot, height, marginRight) {
 }
 
 function drawYAxis(f, yt, y, dec) {
+  const big = Math.max(...yt.ticks.map(Math.abs)) >= 10000;
   yt.ticks.forEach((v) => {
     svgEl("line", { x1: f.m.l, x2: f.W - f.m.r, y1: y(v), y2: y(v), stroke: VIZ.grid, "stroke-width": 1 }, f.svg);
     const t = svgEl("text", { x: f.m.l - 6, y: y(v) + 4, "text-anchor": "end", fill: VIZ.ink2, "font-size": 11 }, f.svg);
-    t.textContent = fmtNum(v, dec);
+    // Large values (e.g. steps) as "12k" so they fit the left margin
+    t.textContent = big ? (v === 0 ? "0" : fmtNum(v / 1000, v % 1000 ? 1 : 0) + "k") : fmtNum(v, dec);
   });
   svgEl("line", { x1: f.m.l, x2: f.W - f.m.r, y1: f.m.t + f.ph, y2: f.m.t + f.ph, stroke: VIZ.axis, "stroke-width": 1 }, f.svg);
 }

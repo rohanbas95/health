@@ -203,14 +203,15 @@ async function driveWrite(text, remote) {
 /* ---------- Merge ----------
    Document: { app, version, inputs, inputsUpdatedAt,
                history: { "2026-W52": {..., updatedAt} },   weekly check-ins
-               daily:   { "2026-12-28": {..., updatedAt} } }  daily readiness
+               daily:   { "2026-12-28": {..., updatedAt} },   morning check-ins (readiness)
+               evening: { "2026-12-28": {..., updatedAt} } }  evening check-ins (activity)
    Form inputs: the most recently edited copy wins.
    History and daily: merged entry by entry; for the same week/day the most recent entry wins. */
 function localDoc() {
   const m = loadMeta();
   let inputs = {};
   try { inputs = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; } catch (_) { /* ignore */ }
-  return { app: "fitness-age-lab", version: 2, inputs, inputsUpdatedAt: m.inputsUpdatedAt || 0, history: m.history, daily: m.daily };
+  return { app: "fitness-age-lab", version: 3, inputs, inputsUpdatedAt: m.inputsUpdatedAt || 0, history: m.history, daily: m.daily, evening: m.evening };
 }
 
 function mergeMaps(a, b) {
@@ -226,25 +227,29 @@ function mergeDocs(a, b) {
   if (!a) return b;
   const newer = (b.inputsUpdatedAt || 0) > (a.inputsUpdatedAt || 0) ? b : a;
   return {
-    app: "fitness-age-lab", version: 2,
+    app: "fitness-age-lab", version: 3,
     inputs: newer.inputs || {}, inputsUpdatedAt: newer.inputsUpdatedAt || 0,
     history: mergeMaps(migrateHistory(a.history), migrateHistory(b.history)), // v1 files kept daily keys
     daily: mergeMaps(a.daily, b.daily),
+    evening: mergeMaps(a.evening, b.evening),
   };
 }
 
 /** Saves the merged document locally and refreshes the page if the form values changed. */
 function applyDoc(doc, before) {
-  saveMeta({ inputsUpdatedAt: doc.inputsUpdatedAt, history: doc.history, daily: doc.daily || {} });
+  saveMeta({ inputsUpdatedAt: doc.inputsUpdatedAt, history: doc.history, daily: doc.daily || {}, evening: doc.evening || {} });
+  if (doc.inputsUpdatedAt !== before.inputsUpdatedAt) {
+    localStorage.setItem(STORE_KEY, JSON.stringify(doc.inputs));
+    $("form").reset();
+    restore();
+    showAge();
+    if (typeof updateProfileSummary === "function") updateProfileSummary();
+  }
+  // Re-show the day on screen with any entries that came from another device
+  if (JSON.stringify(doc.daily) !== JSON.stringify(before.daily) || JSON.stringify(doc.evening) !== JSON.stringify(before.evening)) {
+    if ($("dDate").value) showDailyFor($("dDate").value);
+  }
   refreshViews();
-  if (doc.inputsUpdatedAt === before.inputsUpdatedAt) return;
-  localStorage.setItem(STORE_KEY, JSON.stringify(doc.inputs));
-  $("form").reset();
-  restore();
-  syncActivityLevel();
-  showAge();
-  if ($("dob").value && num("height") && num("weight") && num("rhr")) calculate(false);
-  else $("results").hidden = true;
 }
 
 async function syncNow() {

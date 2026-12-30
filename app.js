@@ -77,25 +77,71 @@ const VO2_CATEGORIES = [
 /* ============================================================
    Input gathering
    ============================================================ */
-function ageFromDob(str) {
+function ageFromDob(str, at = Date.now()) {
   if (!str) return null;
   const dob = new Date(str + "T00:00:00");
   if (isNaN(dob)) return null;
-  const yrs = (Date.now() - dob) / (365.2425 * 864e5);
+  const yrs = (at - dob) / (365.2425 * 864e5);
   return yrs > 0 ? yrs : null;
 }
 
-function readInputs() {
+/** Local date key YYYY-MM-DD. */
+const dateKeyOf = (d = new Date()) => d.toLocaleDateString("en-CA");
+
+/**
+ * Combines the daily log into the values the age models need, for the period ending on `atKey`.
+ *  basis "4w":  averages over the last 28 days
+ *  basis "day": latest morning values (within 7 days); activity from the last 7 days
+ * Days without an entry are treated as "not logged", not as zero.
+ */
+function aggregateDaily(atKey, basis, m = loadMeta()) {
+  const windowDays = basis === "day" ? 7 : 28;
+  const start = new Date(atKey + "T00:00:00");
+  start.setDate(start.getDate() - (windowDays - 1));
+  const startKey = dateKeyOf(start);
+  const inWin = (map) => Object.entries(map || {})
+    .filter(([k, e]) => e && !e.deleted && k >= startKey && k <= atKey)
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const mornings = inWin(m.daily), evenings = inWin(m.evening);
+  const pick = (rows, f, allowZero) => rows.map(([, e]) => e[f]).filter((v) => Number.isFinite(v) && (allowZero ? v >= 0 : v > 0));
+  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  const last = (a) => (a.length ? a[a.length - 1] : null);
+  const phys = (f) => (basis === "day" ? last(pick(mornings, f)) : mean(pick(mornings, f)));
+  const perWeek = (f) => { const a = pick(evenings, f, true); return a.length ? Math.round(mean(a) * 7) : null; };
+  const r = (v, step) => (v === null ? null : +(Math.round(v / step) * step).toFixed(step < 1 ? 1 : 0));
+
+  // Sleep consistency = spread (SD) of bedtimes, in minutes; needs at least 3 nights
+  const beds = mornings.map(([, e]) => e.bed).filter((t) => /^\d{1,2}:\d{2}$/.test(t || ""))
+    .map((t) => { const [h, mi] = t.split(":").map(Number); return (h * 60 + mi + 720) % 1440; }); // minutes after noon
+  let sleepVar = null;
+  if (beds.length >= 3) { const mu = mean(beds); sleepVar = Math.round(Math.sqrt(mean(beds.map((b) => (b - mu) ** 2)))); }
+
+  const weights = pick(evenings, "weight");
+  return {
+    basis, windowDays, startKey,
+    rhr: r(phys("rhr"), 0.1), hrv: r(phys("hrv"), 1), sleep: r(phys("sleep"), 0.1), sleepVar,
+    zLow: perWeek("zLow"), zHigh: perWeek("zHigh"), strength: perWeek("strength"),
+    steps: r(mean(pick(evenings, "steps", true)), 10),
+    weight: r(basis === "day" ? last(weights) : mean(weights), 0.1),
+    nMorning: mornings.length, nEvening: evenings.length, nBeds: beds.length,
+    lastMorning: mornings.length ? mornings[mornings.length - 1][0] : null,
+  };
+}
+
+/** All inputs for the age models: profile and fitness tests from the Profile tab, plus the daily log. */
+function readInputs(atKey = dateKeyOf(), meta) {
+  const basis = $("ageBasis").value || "4w";
+  const agg = aggregateDaily(atKey, basis, meta);
   const d = {
-    age: ageFromDob($("dob").value),
+    age: ageFromDob($("dob").value, new Date(atKey + "T12:00:00")),
     sex: $("sex").value,
     height: num("height"),
-    weight: num("weight"),
+    weight: agg.weight ?? num("weight"),
     waist: num("waist"),
     bodyfat: num("bodyfat"),
-    rhr: num("rhr"),
+    rhr: agg.rhr,
     hrmaxInput: num("hrmax"),
-    hrv: num("hrv"),
+    hrv: agg.hrv,
     runDist: num("runDist"),
     runTime: parseDuration($("runTime").value),
     runHr: num("runHr"),
@@ -105,25 +151,26 @@ function readInputs() {
     cooper: num("cooper"),
     walkTime: parseDuration($("walkTime").value),
     walkHr: num("walkHr"),
-    par: num("par"),
-    zLow: num("zLow"),
-    zHigh: num("zHigh"),
-    strength: num("strength"),
-    steps: num("steps"),
-    sleep: num("sleep"),
-    sleepVar: num("sleepVar"),
+    par: 3, // general activity level for the non-exercise VO2max formula; set from logged minutes below
+    parAuto: true,
+    zLow: agg.zLow,
+    zHigh: agg.zHigh,
+    strength: agg.strength,
+    steps: agg.steps,
+    sleep: agg.sleep,
+    sleepVar: agg.sleepVar ?? num("sleepVar"),
     smoke: $("smoke").value,
+    agg, basis, atKey,
   };
 
   const missing = [];
   if (!d.age) missing.push("date of birth");
   if (!d.height) missing.push("height");
   if (!d.weight) missing.push("weight");
-  if (!d.rhr) missing.push("resting heart rate");
-  if (missing.length) throw new Error("Please fill in: " + missing.join(", ") + ".");
+  if (missing.length) throw Object.assign(new Error("Fill in your profile in the Profile tab: " + missing.join(", ") + "."), { profile: true });
   if (d.age < 10 || d.age > 100) throw new Error("Please check your date of birth (age must be 10–100).");
+  if (!d.rhr) throw Object.assign(new Error("Do a morning check-in (resting heart rate) in the Today tab to see your results."), { noData: true });
 
-  d.parAuto = $("par").disabled;
   if (d.waist && $("waistUnit").value === "in") d.waist *= 2.54;
   if (d.waist && d.waist < 50) {
     throw new Error(`A waist of ${round1(d.waist)} cm looks too small. If you measured in inches, switch the waist unit to "inches".`);
@@ -420,7 +467,7 @@ function render(d, v, fa, ba, scroll = true) {
   const cat = VO2_CATEGORIES.find((c) => ratio < c.maxRatio);
   $("kVo2").textContent = round1(v.vo2).toFixed(1);
   $("kVo2Sub").innerHTML = `ml/kg/min · <span style="color:${cat.color}">${cat.name}</span> for a ${Math.floor(d.age)}-year-old ${d.sex}` +
-    (v.hasPerformance ? "" : `<br><span class="warnnote">Add a run or test (section 3) for a much better estimate.</span>`);
+    (v.hasPerformance ? "" : `<br><span class="warnnote">Add a run or test (Profile → Fitness tests) for a much better estimate.</span>`);
 
   const fDiff = fa.total - d.age;
   $("kFit").textContent = Math.round(fa.total);
@@ -544,10 +591,10 @@ function loadMeta() {
   try {
     const m = JSON.parse(localStorage.getItem(META_KEY) || "null");
     if (m && typeof m === "object") {
-      return { inputsUpdatedAt: m.inputsUpdatedAt || 0, history: migrateHistory(m.history), daily: m.daily || {} };
+      return { inputsUpdatedAt: m.inputsUpdatedAt || 0, history: migrateHistory(m.history), daily: m.daily || {}, evening: m.evening || {} };
     }
   } catch (_) { /* ignore */ }
-  return { inputsUpdatedAt: 0, history: {}, daily: {} };
+  return { inputsUpdatedAt: 0, history: {}, daily: {}, evening: {} };
 }
 function saveMeta(m) {
   try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (_) { /* ignore */ }
@@ -571,6 +618,7 @@ function save() {
   m.inputsUpdatedAt = Date.now();
   saveMeta(m);
   notifyChange();
+  refreshViews();
 }
 function restore() {
   try {
@@ -582,30 +630,6 @@ function restore() {
 }
 
 /* ============================================================
-   Weekly history (one entry per ISO week; latest Calculate in that week wins)
-   ============================================================ */
-function recordHistory(r) {
-  if (localStorage.getItem(BACKUP_KEY)) return; // targets are loaded: these numbers are hypothetical
-  const d = r.d;
-  const inputs = {};
-  fields().forEach((el) => (inputs[el.id] = el.value));
-  const entry = {
-    vo2: round1(r.v.vo2), fitnessAge: Math.round(r.fa.total), bodyAge: round1(r.ba.total), age: round1(d.age),
-    rhr: d.rhr, hrv: d.hrv, weight: d.weight, waist: d.waist ? round1(d.waist) : null, bodyfat: d.bodyfat,
-    zLow: d.zLow, zHigh: d.zHigh, strength: d.strength, steps: d.steps, sleep: d.sleep,
-    inputs,
-  };
-  const key = $("checkinWeek").value || weekKey();
-  const m = loadMeta();
-  const old = m.history[key];
-  if (old && !old.deleted && JSON.stringify({ ...old, updatedAt: 0 }) === JSON.stringify({ ...entry, updatedAt: 0 })) return;
-  m.history[key] = { ...entry, updatedAt: Date.now() };
-  saveMeta(m);
-  refreshViews();
-  notifyChange();
-}
-
-/* ============================================================
    Wire-up
    ============================================================ */
 function computeAll(d) {
@@ -613,17 +637,43 @@ function computeAll(d) {
   return { v, fa: fitnessAge(d, v.vo2), ba: bodyAge(d, v.vo2) };
 }
 
-function calculate(scroll = true) {
+let lastResult = null;
+
+/** VO2max / Fitness Age / Body Age as they stood on a given day (null if not enough data). */
+function resultsAt(key, meta) {
+  try {
+    const d = readInputs(key, meta);
+    return { d, ...computeAll(d) };
+  } catch (_) { return null; }
+}
+
+function basisText(a) {
+  const since = new Date(a.startKey + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (a.basis === "day") {
+    const lm = a.lastMorning ? new Date(a.lastMorning + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "—";
+    return `Based on your <strong>latest morning</strong> (${lm}) and activity from the <strong>last 7 days</strong> (${a.nEvening} evening${a.nEvening === 1 ? "" : "s"} logged). Change this in Profile → Settings.`;
+  }
+  const days = Math.max(a.nMorning, a.nEvening);
+  let t = `Based on the <strong>last 4 weeks</strong> (since ${since}): ${a.nMorning} morning and ${a.nEvening} evening check-in${a.nEvening === 1 ? "" : "s"}.`;
+  if (days < 21) t += ` <span class="warnnote">Still calibrating (${days}/28 days). Results get steadier as you log more days.</span>`;
+  return t + " Change this in Profile → Settings.";
+}
+
+function calculate(scroll = false) {
   $("error").textContent = "";
   $("targetCard").hidden = true;
   try {
     const d = readInputs();
     const r = computeAll(d);
     render(d, r.v, r.fa, r.ba, scroll);
-    return { d, ...r };
+    $("basisInfo").innerHTML = basisText(d.agg);
+    lastResult = { d, ...r };
+    return lastResult;
   } catch (e) {
     $("error").textContent = e.message;
+    $("basisInfo").textContent = "";
     $("results").hidden = true;
+    lastResult = null;
     return null;
   }
 }
@@ -767,7 +817,7 @@ function renderTargets(orig, res) {
   })[res.status];
 
   const notes = [];
-  if (!now.v.hasPerformance) notes.push("Add a run, race or test in section 3 to get a pace/time target for VO₂max.");
+  if (!now.v.hasPerformance) notes.push("Add a run, race or test in Profile → Fitness tests to get a pace/time target for VO₂max.");
   const missing = now.ba.factors.filter((x) => x.missing).map((x) => x.name);
   if (missing.length) notes.push(`Not included because they're empty: ${missing.join(", ")}.`);
   notes.push("Performance targets are worked out with your new resting HR and weight.");
@@ -776,7 +826,6 @@ function renderTargets(orig, res) {
     : "With the factors you entered, even excellent values don't get you below your calendar age yet; fill in more factors.");
   $("targetNotes").textContent = notes.join(" ");
 
-  $("loadTargetsBtn").hidden = res.status === "already";
   $("targetCard").hidden = false;
   $("targetCard").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -784,7 +833,6 @@ function renderTargets(orig, res) {
 let lastTargets = null;
 
 $("targetBtn").addEventListener("click", () => {
-  save();
   const r = calculate(false);
   if (!r) return;
   lastTargets = findTargets(r.d, Number($("targetYears").value) || 2);
@@ -795,40 +843,6 @@ $("targetBtn").addEventListener("click", () => {
     o.textContent = `${n} year${n === 1 ? "" : "s"} younger` + (n === MAX_YEARS_YOUNGER ? " (max)" : "") +
       (n > lastTargets.maxYears ? " (out of reach)" : "");
   });
-});
-
-/* Load targets into the form (original values backed up so they can be restored) */
-const BACKUP_KEY = "fitness-age-lab-backup-v1";
-
-$("loadTargetsBtn").addEventListener("click", () => {
-  if (!lastTargets) return;
-  if (!localStorage.getItem(BACKUP_KEY)) {
-    const data = {};
-    fields().forEach((el) => (data[el.id] = el.value));
-    localStorage.setItem(BACKUP_KEY, JSON.stringify(data));
-  }
-  const t = lastTargets.target;
-  [...LIFESTYLE_TARGETS, ...TEST_TARGETS].forEach((f) => {
-    if (t[f.key] === null || t[f.key] === undefined) return;
-    $(f.key).value = f.toForm ? f.toForm(t[f.key]) : String(t[f.key]);
-  });
-  $("smoke").value = t.smoke;
-  syncActivityLevel();
-  save();
-  $("restoreBtn").hidden = false;
-  calculate();
-});
-
-$("restoreBtn").addEventListener("click", () => {
-  try {
-    const data = JSON.parse(localStorage.getItem(BACKUP_KEY) || "null");
-    if (data) fields().forEach((el) => { if (data[el.id] !== undefined) el.value = data[el.id]; });
-  } catch (_) { /* ignore */ }
-  localStorage.removeItem(BACKUP_KEY);
-  $("restoreBtn").hidden = true;
-  syncActivityLevel();
-  save();
-  calculate();
 });
 
 /* Activity level (Jackson PA-R 0–7) derived from weekly cardio minutes */
@@ -842,50 +856,36 @@ function parFromMinutes(easy, hard, steps) {
   return steps !== null && steps < 3000 ? 0 : 1;
 }
 
-function syncActivityLevel() {
-  const easy = num("zLow"), hard = num("zHigh");
-  const auto = easy !== null || hard !== null;
-  const sel = $("par");
-  sel.disabled = auto;
-  if (auto) {
-    sel.value = String(parFromMinutes(easy || 0, hard || 0, num("steps")));
-    $("parHint").textContent = "Set automatically from your cardio minutes. Clear both cardio boxes to choose it yourself.";
-  } else {
-    $("parHint").textContent = "Fills in automatically from your cardio minutes. Pick it yourself only if you leave both cardio boxes empty.";
-  }
-}
+/** Kept for older callers: the activity level is now always derived from the daily log. */
+function syncActivityLevel() {}
 
 function showAge() {
   const a = ageFromDob($("dob").value);
   $("ageInfo").textContent = a ? `You are ${a.toFixed(1)} years old.` : "Your age is calculated from this.";
 }
 
-["zLow", "zHigh", "steps"].forEach((id) => $(id).addEventListener("input", syncActivityLevel));
-$("dob").addEventListener("input", showAge);
+function updateProfileSummary() {
+  const a = ageFromDob($("dob").value);
+  const parts = [];
+  if (a) parts.push(`${Math.floor(a)} y`);
+  if (num("height")) parts.push(`${num("height")} cm`);
+  if (num("weight")) parts.push(`${num("weight")} kg`);
+  $("profileSummary").textContent = parts.length ? parts.join(" · ") : "Fill this in first";
+}
 
-$("form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  save();
-  const r = calculate();
-  if (r) recordHistory(r);
-});
-$("form").addEventListener("change", save);
+$("dob").addEventListener("input", showAge);
+$("form").addEventListener("submit", (e) => e.preventDefault());
+$("form").addEventListener("change", () => { save(); updateProfileSummary(); });
 $("resetBtn").addEventListener("click", () => {
-  if (!confirm("Clear all form values? (Your progress history is kept.)")) return;
-  localStorage.removeItem(BACKUP_KEY);
+  if (!confirm("Clear your profile and fitness tests? (Your daily log is kept.)")) return;
   $("form").reset();
-  syncActivityLevel();
   save(); // saves the empty form, so a signed-in Google sync clears it on other devices too
   showAge();
-  $("restoreBtn").hidden = true;
-  $("results").hidden = true;
-  $("error").textContent = "";
+  updateProfileSummary();
 });
 
-const restored = restore();
-syncActivityLevel();
+restore();
 showAge();
-$("restoreBtn").hidden = !localStorage.getItem(BACKUP_KEY);
-if (restored && $("dob").value && num("height") && num("weight") && num("rhr")) {
-  calculate(false);
-}
+updateProfileSummary();
+// Open the profile section if it hasn't been filled in yet
+if (!$("dob").value || !num("height") || !num("weight")) document.querySelector("#tab-profile details.fold").open = true;
